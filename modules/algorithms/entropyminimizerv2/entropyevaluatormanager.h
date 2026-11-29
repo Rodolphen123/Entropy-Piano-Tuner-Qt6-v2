@@ -7,6 +7,7 @@
 #include "core/piano/piano.h"
 #include "entropyevaluator.h"
 
+#include <cstdint>
 #include <mutex>
 #include <vector>
 
@@ -49,6 +50,7 @@ namespace entropyminimizerv2
         EntropyEvaluator::Parameters mParams;
         std::vector<Key::SpectrumType> mMoteurSpectra;
         std::vector<Key::SpectrumType> mCommunSpectra;
+        std::vector<std::uint64_t> mPreparedInputSignatures;
         bool mPrepared = false;
         std::mutex mMutex;
     };

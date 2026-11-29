@@ -401,10 +401,12 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
     {
         EntropyEvaluator evaluator(mPiano);
         EntropyEvaluator::Parameters evalParams;
-        evalParams.highFrequencyPeaksPolicy = mParameters->hasIntParameter("highFrequencyPeaksPolicy")
-            ? mParameters->getIntParameter("highFrequencyPeaksPolicy") : 2;
-        evalParams.inharmonicityPolicy = mParameters->hasIntParameter("inharmonicityPolicy")
-            ? mParameters->getIntParameter("inharmonicityPolicy") : 1;
+        // Reprendre les politiques déjà décodées depuis le XML dans AP.
+        // Les paramètres de type "list" sont des chaînes (legacy/replace,
+        // etc.) ; les relire ici comme des int rétablirait silencieusement
+        // les défauts dans EntropyEvaluatorManager.
+        evalParams.highFrequencyPeaksPolicy = AP.getHighFrequencyPeaksPolicy();
+        evalParams.inharmonicityPolicy = AP.getInharmonicityPolicy();
         evalParams.breakKeyIndex = mParameters->hasIntParameter("breakKeyIndex")
             ? mParameters->getIntParameter("breakKeyIndex") : 0;
         evalParams.mollifierScale = mParameters->getDoubleParameter("scale");

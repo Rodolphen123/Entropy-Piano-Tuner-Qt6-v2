@@ -407,10 +407,10 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
               key.setHighResInharmonicityEstimate(
                   FFTAnalyzer::estimateHighResInharmonicity(key.getHighResPeaks()));
               const auto& estimate = key.getHighResInharmonicityEstimate();
-              LogI("HighResB loaded key=%d: identifiable=%d f1=%.6f B=%.8g C=%.4f K=%d",
+              LogV("HighResB loaded key=%d: identifiable=%d f1=%.6f B=%.8g C=%.4f K=%d",
                   keyIndex, estimate.identifiable ? 1 : 0, estimate.f1Hz,
                   estimate.B, estimate.confidence, estimate.validPartials);
-              LogI("HighResB loaded cross-check key=%d: B_legacy=%.8g B_spectral=%.8g deltaB=%.8g",
+              LogV("HighResB loaded cross-check key=%d: B_legacy=%.8g B_spectral=%.8g deltaB=%.8g",
                   keyIndex, key.getMeasuredInharmonicity(), estimate.B,
                   estimate.B - key.getMeasuredInharmonicity());
             }

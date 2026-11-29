@@ -25,7 +25,6 @@
 #include "core/messages/messageentropyupdate.h"
 #include "core/messages/messageevaluateentropy.h"
 #include "core/messages/messagehandler.h"         // pour MessageHandler::send
-#include "core/messages/messageevaluateentropy.h"  // pour MessageEvaluateEntropy
 
 #include <QHBoxLayout>
 #include <QVBoxLayout>

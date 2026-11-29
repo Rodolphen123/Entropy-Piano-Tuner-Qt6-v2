@@ -14,6 +14,7 @@
 #include "core/piano/pianomanager.h"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "core/system/log.h"
@@ -21,11 +22,50 @@
 #include "core/messages/messagehandler.h"
 #include "core/messages/messageprojectfile.h"
 #include "core/messages/messagechangetuningcurve.h"
+#include "core/messages/messagekeydatachanged.h"
 #include "core/messages/messageevaluateentropy.h"
 #include "core/messages/messageentropyupdate.h"
 
 namespace entropyminimizerv2
 {
+    namespace
+    {
+        std::uint64_t keyInputSignature(const Key& key)
+        {
+            std::uint64_t hash = 14695981039346656037ULL;
+            auto mix = [&hash](const void* data, std::size_t size) {
+                const auto* bytes = static_cast<const unsigned char*>(data);
+                for (std::size_t i = 0; i < size; ++i) {
+                    hash ^= bytes[i];
+                    hash *= 1099511628211ULL;
+                }
+            };
+
+            const auto& spectrum = key.getSpectrum();
+            const std::size_t spectrumSize = spectrum.size();
+            mix(&spectrumSize, sizeof(spectrumSize));
+            if (!spectrum.empty())
+                mix(spectrum.data(), spectrum.size() * sizeof(double));
+
+            const double recordedFrequency = key.getRecordedFrequency();
+            const double measuredInharmonicity = key.getMeasuredInharmonicity();
+            const bool recorded = key.isRecorded();
+            mix(&recordedFrequency, sizeof(recordedFrequency));
+            mix(&measuredInharmonicity, sizeof(measuredInharmonicity));
+            mix(&recorded, sizeof(recorded));
+            return hash;
+        }
+
+        std::vector<std::uint64_t> pianoInputSignatures(const Piano& piano)
+        {
+            const int keyCount = piano.getKeyboard().getNumberOfKeys();
+            std::vector<std::uint64_t> signatures;
+            signatures.reserve(keyCount);
+            for (int k = 0; k < keyCount; ++k)
+                signatures.push_back(keyInputSignature(piano.getKey(k)));
+            return signatures;
+        }
+    }
 
     //-----------------------------------------------------------------------------
     //                          Singleton + auto-init
@@ -56,6 +96,7 @@ namespace entropyminimizerv2
         mParams = p;
         mMoteurSpectra.clear();
         mCommunSpectra.clear();
+        mPreparedInputSignatures.clear();
         mPrepared = false;
     }
 
@@ -67,6 +108,10 @@ namespace entropyminimizerv2
         mMoteurSpectra = std::move(moteur);
         mCommunSpectra = std::move(commun);
         mPrepared = !mMoteurSpectra.empty() && !mCommunSpectra.empty();
+        if (mPrepared && !mPiano)
+            mPiano = &PianoManager::getSingletonPtr()->getPiano();
+        mPreparedInputSignatures = mPrepared && mPiano
+            ? pianoInputSignatures(*mPiano) : std::vector<std::uint64_t>{};
     }
 
     //-----------------------------------------------------------------------------
@@ -84,8 +129,31 @@ namespace entropyminimizerv2
             mPiano = &mpf->getPiano();
             mMoteurSpectra.clear();
             mCommunSpectra.clear();
+            mPreparedInputSignatures.clear();
             mPrepared = false;   // le Piano a changé, il faut repréparer
             LogI("EntropyEvaluatorManager: Piano mis à jour");
+            break;
+        }
+        case Message::MSG_KEY_DATA_CHANGED:
+        {
+            auto changed = std::static_pointer_cast<MessageKeyDataChanged>(m);
+            std::lock_guard<std::mutex> lock(mMutex);
+            const int index = changed->getIndex();
+            const Key* key = changed->getKey();
+            if (mPrepared && (!key || index < 0
+                || index >= static_cast<int>(mPreparedInputSignatures.size())
+                || keyInputSignature(*key) != mPreparedInputSignatures[index]))
+            {
+                // Ce message signale aussi les changements de fréquence calculée.
+                // La signature ne couvre que les entrées acoustiques, donc ces
+                // changements de courbe conservent les spectres préparés.
+                mMoteurSpectra.clear();
+                mCommunSpectra.clear();
+                mPreparedInputSignatures.clear();
+                mPrepared = false;
+                LogI("EntropyEvaluatorManager: cache invalide après changement des données acoustiques de la touche %d",
+                    index);
+            }
             break;
         }
         case Message::MSG_EVALUATE_ENTROPY:
@@ -136,6 +204,7 @@ namespace entropyminimizerv2
             mMoteurSpectra = evaluator.getMoteurSpectra();
             mCommunSpectra = evaluator.getCommunSpectra();
             mPrepared = true;
+            mPreparedInputSignatures = pianoInputSignatures(*mPiano);
         }
 
         // --- Calcul de H_rec et H_courbe ---
