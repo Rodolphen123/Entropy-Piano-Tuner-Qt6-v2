@@ -73,13 +73,17 @@ private slots:
     void onResetCalculation();
     void startCancelPressed();
     void showAlgorithmInfo();
+    void evaluateEntropy();   ///< V2 (2.4): demande d'évaluation H_rec/H_courbe
 
 private:
 
+    QPushButton* mEvaluateButton;   ///< V2 (2.4): bouton « Évaluer l'entropie »
     bool mCalculationInProgress;            ///< Flag: calculation is in progress.
     QLabel *mStatusLabel;                   ///< Pointer to the status label
     QProgressBar *mCalculationProgressBar;  ///< Pointer to the progress bar
     QPushButton *mStartCancelButton;        ///< Pointer to the start and cancel button
+    QLabel* mEntropyMoteurLabel;   ///< V2 (2.4): H_moteur (H_rec, H_courbe, ΔH)
+    QLabel* mEntropyCommunLabel;   ///< V2 (2.4): H_commun (H_rec, H_courbe, ΔH)
 };
 
 #endif // CALCULATIONPROGRESSGROUP_H

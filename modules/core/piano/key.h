@@ -57,6 +57,46 @@ public:
     using SpectrumType = std::vector<double>;       ///< Type of a log-binned spectrum
     using PeakListType = std::map<double,double>;   ///< Type for a peak map
 
+    struct HighResPeakCandidate
+    {
+        int n = 0;
+        double frequencyHz = 0.0;
+        double intensity = 0.0;
+        double snrLinear = 0.0;
+        int candidate = 0;
+    };
+
+    struct HighResPeaksMetadata
+    {
+        int version = 1;
+        int extractorVersion = 1;
+        double samplingRateHz = 0.0;
+        int analysisSamples = 0;
+        int fftSize = 0;
+        std::string window = "hann";
+        int zeroPaddingFactor = 4;
+        double f1SeedHz = 0.0;
+        double bSeed = 0.0;
+        std::vector<HighResPeakCandidate> candidates;
+    };
+
+    // Résultat volatil recalculé depuis HighResPeaksMetadata à l'enregistrement
+    // et à l'ouverture du fichier. Il n'est jamais écrit dans le .ept.
+    struct HighResInharmonicityEstimate
+    {
+        bool identifiable = false;
+        bool crossValidationAvailable = false;
+        double f1Hz = 0.0;
+        double B = 0.0;
+        double standardErrorB = 0.0;
+        double weightedRmsCents = 0.0;
+        double crossValidationRmsCents = 0.0;
+        double confidence = 0.0;
+        int validPartials = 0;
+        int minPartial = 0;
+        int maxPartial = 0;
+    };
+
     // Conversion function in the context of the logarithmically binned spectrum
 
     static int FrequencyToIndex(double f);          ///< Convert frequency to logbin index
@@ -91,6 +131,14 @@ public:
     void setSpectrumCalculateSignature(const std::string& sig); // déclaration
     const std::string& getSpectrumCalculateSignature() const;   // déclaration
     bool hasSpectrumCalculateSignature() const;                 // déclaration
+
+    void setHighResPeaks(const HighResPeaksMetadata& peaks) { mHighResPeaks = peaks; }
+    const HighResPeaksMetadata& getHighResPeaks() const { return mHighResPeaks; }
+    HighResPeaksMetadata& getHighResPeaks() { return mHighResPeaks; }
+    void clearHighResPeaks() { mHighResPeaks = HighResPeaksMetadata{}; mHighResEstimate = HighResInharmonicityEstimate{}; }
+
+    void setHighResInharmonicityEstimate(const HighResInharmonicityEstimate& estimate) { mHighResEstimate = estimate; }
+    const HighResInharmonicityEstimate& getHighResInharmonicityEstimate() const { return mHighResEstimate; }
 
     void setPeaks (const PeakListType &s);          ///< Copy map of peaks
     const PeakListType &getPeaks() const;           ///< Get a read-only reference to mPeaks
@@ -129,6 +177,8 @@ private:
 
     SpectrumType mSpectrumCalculate;            ///< Spectre avant mollification (V2 1.5)
     std::string mSpectrumCalculateSignature;    ///< Signature du cache (V2 1.5)
+    HighResPeaksMetadata mHighResPeaks;
+    HighResInharmonicityEstimate mHighResEstimate;
 
     PeakListType mPeaks;                ///< List of identified peaks
     double mRecordedFrequency;          ///< Recorded frequency of 1st partial in Hz

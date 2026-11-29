@@ -37,15 +37,24 @@
 class MessageChangeTuningCurve : public Message
 {
 public:
-    MessageChangeTuningCurve (int keynumber, double frequency);
+    enum class Origin
+    {
+        Manual,
+        Algorithm
+    };
+
+    MessageChangeTuningCurve (int keynumber, double frequency,
+                              Origin origin = Origin::Manual);
     ~MessageChangeTuningCurve() {};
 
     int getKeyNumber() { return mKeynumber; }
     double getFrequency() { return mFrequency; }
+    Origin getOrigin() const { return mOrigin; }
 
 private:
     const int mKeynumber;
     const double mFrequency;
+    const Origin mOrigin;
 };
 
 #endif // MESSAGECHANGETUNINGCURVE_H

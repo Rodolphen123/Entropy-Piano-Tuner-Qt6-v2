@@ -16,25 +16,184 @@
  * You should have received a copy of the GNU General Public License along with
  * Entropy Piano Tuner. If not, see http://www.gnu.org/licenses/.
  *****************************************************************************/
- // C9: enable the frequency-shift correction in analyse().
- // Disabled by default: preserves the legacy behaviour. Enable only after
- // validation on synthetic signals (plan 0.1 bis).
- // #define ENABLE_FREQ_SHIFT_CORRECTION 1
 //=============================================================================
 //                               FFT Analyzer
 //=============================================================================
 
 #include "fftanalyzer.h"
 
+#include <cmath>
 #include <iostream>
 #include <algorithm>
 #include <utility>
+#include <limits>
+#include <map>
+#include <numeric>
 
 #include "../config.h"
 #include "../system/log.h"
 #include "../system/eptexception.h"
 #include "../piano/piano.h"
 #include "../math/mathtools.h"
+
+namespace
+{
+    constexpr int HIGH_RES_ANALYSIS_SAMPLES = 32768;
+    constexpr int HIGH_RES_ZERO_PADDING = 4;
+    constexpr int HIGH_RES_MAX_PARTIAL = 25;
+    constexpr int HIGH_RES_MAX_CANDIDATES_PER_PARTIAL = 5;
+    constexpr double HIGH_RES_MIN_SNR = 6.0;
+    constexpr double HIGH_RES_OUTLIER_CENTS = 15.0;
+
+    struct HighResObservation
+    {
+        int n = 0;
+        double frequencyHz = 0.0;
+        double intensity = 0.0;
+        double snrLinear = 0.0;
+        double binWidthHz = 0.0;
+    };
+
+    struct HighResFit
+    {
+        bool valid = false;
+        double alpha = 0.0;
+        double beta = 0.0;
+        double covAlphaAlpha = 0.0;
+        double covAlphaBeta = 0.0;
+        double covBetaBeta = 0.0;
+        double weightedRmsCents = 0.0;
+    };
+
+    double medianValue(std::vector<double> values)
+    {
+        if (values.empty()) return 0.0;
+        const size_t mid = values.size() / 2;
+        std::nth_element(values.begin(), values.begin() + mid, values.end());
+        const double upper = values[mid];
+        if (values.size() % 2 != 0) return upper;
+        std::nth_element(values.begin(), values.begin() + mid - 1, values.end());
+        return 0.5 * (values[mid - 1] + upper);
+    }
+
+    double modelFrequency(double alpha, double beta, int n)
+    {
+        const double q = alpha + beta * n * n;
+        return q > 0.0 ? n * std::sqrt(q) : 0.0;
+    }
+
+    double residualCents(double observedHz, double predictedHz)
+    {
+        if (observedHz <= 0.0 || predictedHz <= 0.0)
+            return std::numeric_limits<double>::infinity();
+        return 1200.0 * std::log(observedHz / predictedHz) / std::log(2.0);
+    }
+
+    bool fitWeighted(const std::vector<HighResObservation>& points, HighResFit& fit)
+    {
+        if (points.size() < 2) return false;
+
+        double sw = 0.0, swx = 0.0, swxx = 0.0, swy = 0.0, swxy = 0.0;
+        for (const auto& p : points)
+        {
+            if (p.n <= 0 || p.frequencyHz <= 0.0 || p.binWidthHz <= 0.0) continue;
+            const double n = p.n;
+            const double x = n * n;
+            const double y = (p.frequencyHz / n) * (p.frequencyHz / n);
+
+            // Fréquence interpolée : incertitude nominale de quantification
+            // bin/sqrt(12). SNR sert au filtrage/candidats, pas de proxy de
+            // variance tant que la relation SNR-incertitude n'est pas calibrée.
+            const double varianceF = p.binWidthHz * p.binWidthHz / 12.0;
+            const double dyDf = 2.0 * p.frequencyHz / (n * n);
+            const double varianceY = dyDf * dyDf * varianceF;
+            if (!(varianceY > 0.0) || !std::isfinite(varianceY)) continue;
+            const double w = 1.0 / varianceY;
+
+            sw += w;
+            swx += w * x;
+            swxx += w * x * x;
+            swy += w * y;
+            swxy += w * x * y;
+        }
+
+        const double determinant = sw * swxx - swx * swx;
+        if (!(determinant > 0.0) || !std::isfinite(determinant)) return false;
+
+        fit.alpha = (swy * swxx - swxy * swx) / determinant;
+        fit.beta = (sw * swxy - swx * swy) / determinant;
+        if (!(fit.alpha > 0.0) || !std::isfinite(fit.beta)) return false;
+
+        double weightedCentsSse = 0.0;
+        double totalWeight = 0.0;
+        for (const auto& p : points)
+        {
+            const double n = p.n;
+            const double x = n * n;
+            const double y = (p.frequencyHz / n) * (p.frequencyHz / n);
+            const double predicted = modelFrequency(fit.alpha, fit.beta, p.n);
+            if (predicted <= 0.0) return false;
+            const double varianceF = p.binWidthHz * p.binWidthHz / 12.0;
+            const double dyDf = 2.0 * p.frequencyHz / (n * n);
+            const double varianceY = dyDf * dyDf * varianceF;
+            if (!(varianceY > 0.0)) continue;
+            const double w = 1.0 / varianceY;
+            const double residualC = residualCents(p.frequencyHz, predicted);
+            weightedCentsSse += w * residualC * residualC;
+            totalWeight += w;
+        }
+
+        // Les variances de mesure fournies à W sont déjà explicites : la
+        // covariance nominale est donc (X'WX)^-1. Ne pas la redimensionner
+        // par le résidu du fit, ce qui donnerait artificiellement SE(B)=0
+        // lorsque peu de points s'ajustent presque parfaitement.
+        fit.covAlphaAlpha = swxx / determinant;
+        fit.covAlphaBeta = -swx / determinant;
+        fit.covBetaBeta = sw / determinant;
+        fit.weightedRmsCents = totalWeight > 0.0
+            ? std::sqrt(weightedCentsSse / totalWeight) : 0.0;
+        fit.valid = std::isfinite(fit.alpha) && std::isfinite(fit.beta)
+            && std::isfinite(fit.weightedRmsCents);
+        return fit.valid;
+    }
+
+    bool fitRobust(const std::vector<HighResObservation>& points,
+                   HighResFit& fit,
+                   std::vector<HighResObservation>& inliers)
+    {
+        if (points.size() < 3) return false;
+        std::vector<double> slopes;
+        slopes.reserve(points.size() * (points.size() - 1) / 2);
+        for (size_t i = 0; i < points.size(); ++i)
+            for (size_t j = i + 1; j < points.size(); ++j)
+            {
+                const double xi = points[i].n * points[i].n;
+                const double xj = points[j].n * points[j].n;
+                const double yi = std::pow(points[i].frequencyHz / points[i].n, 2.0);
+                const double yj = std::pow(points[j].frequencyHz / points[j].n, 2.0);
+                if (xj != xi) slopes.push_back((yj - yi) / (xj - xi));
+            }
+        if (slopes.empty()) return false;
+
+        const double beta0 = medianValue(slopes);
+        std::vector<double> intercepts;
+        intercepts.reserve(points.size());
+        for (const auto& p : points)
+            intercepts.push_back(std::pow(p.frequencyHz / p.n, 2.0) - beta0 * p.n * p.n);
+        const double alpha0 = medianValue(intercepts);
+        if (!(alpha0 > 0.0)) return false;
+
+        inliers.clear();
+        for (const auto& p : points)
+        {
+            const double predicted = modelFrequency(alpha0, beta0, p.n);
+            if (std::abs(residualCents(p.frequencyHz, predicted)) <= HIGH_RES_OUTLIER_CENTS)
+                inliers.push_back(p);
+        }
+        if (inliers.size() < 3) return false;
+        return fitWeighted(inliers, fit);
+    }
+}
 
 
 //-----------------------------------------------------------------------------
@@ -45,6 +204,270 @@ FFTAnalyzer::FFTAnalyzer() :
     mOptimalSuperposition(),            // Array for peak superposition
     mCurrentKernelKey(nullptr)          // Initially no kernel
 {}
+
+Key::HighResPeaksMetadata FFTAnalyzer::extractHighResPeaks(
+    const FFTWVector& rawPcm, int samplingRate, double f1SeedHz, double bSeed)
+{
+    Key::HighResPeaksMetadata result;
+    result.samplingRateHz = samplingRate;
+    result.f1SeedHz = f1SeedHz;
+    result.bSeed = bSeed;
+
+    if (samplingRate <= 0 || f1SeedHz <= 0.0
+        || rawPcm.size() < static_cast<size_t>(HIGH_RES_ANALYSIS_SAMPLES))
+        return result;
+
+    double peakAmplitude = 0.0;
+    for (double sample : rawPcm)
+        if (std::isfinite(sample)) peakAmplitude = std::max(peakAmplitude, std::abs(sample));
+    if (peakAmplitude <= 0.0) return result;
+
+    // Ignore only the trailing near-silence, then analyze the last 32768 PCM
+    // samples so the sustain is favored over the attack transient.
+    const double silenceThreshold = peakAmplitude * 1e-4;
+    size_t end = rawPcm.size();
+    while (end > 0 && std::abs(rawPcm[end - 1]) < silenceThreshold) --end;
+    if (end < static_cast<size_t>(HIGH_RES_ANALYSIS_SAMPLES)) return result;
+    const size_t begin = end - HIGH_RES_ANALYSIS_SAMPLES;
+
+    const size_t fftSize = HIGH_RES_ANALYSIS_SAMPLES * HIGH_RES_ZERO_PADDING;
+    FFTWVector windowed(fftSize, 0.0);
+    double mean = 0.0;
+    for (size_t i = 0; i < HIGH_RES_ANALYSIS_SAMPLES; ++i)
+        mean += rawPcm[begin + i];
+    mean /= HIGH_RES_ANALYSIS_SAMPLES;
+
+    double windowSum = 0.0;
+    for (size_t i = 0; i < HIGH_RES_ANALYSIS_SAMPLES; ++i)
+    {
+        const double hann = 0.5 * (1.0 - std::cos(
+            2.0 * MathTools::PI * i / (HIGH_RES_ANALYSIS_SAMPLES - 1)));
+        windowed[i] = (rawPcm[begin + i] - mean) * hann;
+        windowSum += hann;
+    }
+    if (windowSum <= 0.0) return result;
+
+    FFTComplexVector fft;
+    mHighResFFT.calculateFFT(windowed, fft);
+    if (fft.empty()) return result;
+
+    result.analysisSamples = HIGH_RES_ANALYSIS_SAMPLES;
+    result.fftSize = static_cast<int>(fftSize);
+    result.zeroPaddingFactor = HIGH_RES_ZERO_PADDING;
+
+    std::vector<double> amplitude(fft.size(), 0.0);
+    for (size_t i = 1; i < fft.size(); ++i)
+    {
+        const double oneSided = (i + 1 == fft.size()) ? 1.0 : 2.0;
+        amplitude[i] = oneSided * std::abs(fft[i]) / windowSum;
+    }
+
+    const double binWidthHz = static_cast<double>(samplingRate) / fftSize;
+    const int maxPartial = std::min(HIGH_RES_MAX_PARTIAL,
+        static_cast<int>(10000.0 / f1SeedHz));
+    const int noiseRadius = std::max(8, std::min(256,
+        MathTools::roundToInteger(3.0 / binWidthHz)));
+    const int maxBin = static_cast<int>(amplitude.size()) - 2;
+
+    for (int n = 1; n <= maxPartial; ++n)
+    {
+        const double nd = static_cast<double>(n);
+        const double fnInit = nd * f1SeedHz * std::sqrt(
+            (1.0 + bSeed * nd * nd) / (1.0 + bSeed));
+        if (!(fnInit > 0.0) || fnInit >= samplingRate * 0.5) continue;
+
+        const double stretchCents = 866.0 * std::abs(bSeed) * (nd * nd - 1.0);
+        const double halfWidthCents = std::min(400.0, stretchCents + 15.0);
+        const double factor = std::pow(2.0, halfWidthCents / 1200.0);
+        const int firstBin = std::max(1, static_cast<int>(std::floor(fnInit / factor / binWidthHz)));
+        const int lastBin = std::min(maxBin,
+            static_cast<int>(std::ceil(fnInit * factor / binWidthHz)));
+        if (lastBin - firstBin < 2) continue;
+
+        std::vector<HighResObservation> candidates;
+        for (int i = firstBin; i <= lastBin; ++i)
+        {
+            if (amplitude[i] < amplitude[i - 1] || amplitude[i] <= amplitude[i + 1])
+                continue;
+
+            std::vector<double> localNoise;
+            const int left = std::max(1, i - noiseRadius);
+            const int right = std::min(maxBin, i + noiseRadius);
+            for (int j = left; j <= right; ++j)
+                if (std::abs(j - i) > 3) localNoise.push_back(amplitude[j]);
+            const double noise = medianValue(std::move(localNoise));
+            const double snr = noise > 0.0
+                ? std::min(1e6, amplitude[i] / noise) : 1e6;
+            if (snr < HIGH_RES_MIN_SNR) continue;
+
+            const double l = std::log(std::max(amplitude[i - 1], 1e-300));
+            const double c = std::log(std::max(amplitude[i], 1e-300));
+            const double r = std::log(std::max(amplitude[i + 1], 1e-300));
+            const double curvature = l - 2.0 * c + r;
+            double delta = std::abs(curvature) > 1e-12
+                ? 0.5 * (l - r) / curvature : 0.0;
+            delta = std::max(-0.5, std::min(0.5, delta));
+
+            candidates.push_back({n, (i + delta) * binWidthHz,
+                                  amplitude[i], snr, binWidthHz});
+        }
+
+        std::sort(candidates.begin(), candidates.end(),
+            [](const HighResObservation& a, const HighResObservation& b) {
+                return a.intensity > b.intensity;
+            });
+
+        int candidateIndex = 1;
+        for (const auto& candidate : candidates)
+        {
+            bool duplicate = false;
+            for (const auto& saved : result.candidates)
+                if (saved.n == n && std::abs(saved.frequencyHz - candidate.frequencyHz) < 2.0 * binWidthHz)
+                {
+                    duplicate = true;
+                    break;
+                }
+            if (duplicate) continue;
+            result.candidates.push_back({n, candidate.frequencyHz,
+                candidate.intensity, candidate.snrLinear, candidateIndex++});
+            if (candidateIndex >= HIGH_RES_MAX_CANDIDATES_PER_PARTIAL) break;
+        }
+    }
+
+    return result;
+}
+
+Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
+    const Key::HighResPeaksMetadata& peaks)
+{
+    Key::HighResInharmonicityEstimate estimate;
+    if (peaks.version != 1 || peaks.extractorVersion != 1
+        || peaks.samplingRateHz <= 0.0 || peaks.fftSize <= 0
+        || peaks.analysisSamples <= 0 || peaks.candidates.empty())
+        return estimate;
+
+    const double binWidthHz = peaks.samplingRateHz / peaks.fftSize;
+    std::map<int, std::vector<HighResObservation>> groups;
+    for (const auto& p : peaks.candidates)
+    {
+        if (p.n <= 0 || p.frequencyHz <= 0.0 || p.snrLinear < HIGH_RES_MIN_SNR)
+            continue;
+        groups[p.n].push_back({p.n, p.frequencyHz, p.intensity, p.snrLinear, binWidthHz});
+    }
+    if (groups.size() < 3) return estimate;
+
+    auto strongest = [](const std::vector<HighResObservation>& group) {
+        return *std::max_element(group.begin(), group.end(),
+            [](const HighResObservation& a, const HighResObservation& b) {
+                return a.snrLinear < b.snrLinear;
+            });
+    };
+    auto closestToModel = [](const std::vector<HighResObservation>& group,
+                              double alpha, double beta) {
+        return *std::min_element(group.begin(), group.end(),
+            [alpha, beta](const HighResObservation& a, const HighResObservation& b) {
+                const double da = std::abs(residualCents(a.frequencyHz,
+                    modelFrequency(alpha, beta, a.n)));
+                const double db = std::abs(residualCents(b.frequencyHz,
+                    modelFrequency(alpha, beta, b.n)));
+                if (da == db) return a.snrLinear > b.snrLinear;
+                return da < db;
+            });
+    };
+
+    std::vector<HighResObservation> selected;
+    for (const auto& group : groups)
+        if (group.first <= 6) selected.push_back(strongest(group.second));
+
+    HighResFit lowFit;
+    std::vector<HighResObservation> lowInliers;
+    const bool lowFitValid = fitRobust(selected, lowFit, lowInliers);
+
+    for (const auto& group : groups)
+    {
+        if (group.first <= 6) continue;
+        selected.push_back(lowFitValid
+            ? closestToModel(group.second, lowFit.alpha, lowFit.beta)
+            : strongest(group.second));
+    }
+    std::sort(selected.begin(), selected.end(),
+        [](const HighResObservation& a, const HighResObservation& b) { return a.n < b.n; });
+
+    HighResFit fit;
+    std::vector<HighResObservation> inliers;
+    if (!fitRobust(selected, fit, inliers)) return estimate;
+
+    // Second selection pass: re-center the high-rank candidate choice on the
+    // first joint fit, then redo the robust and weighted regressions.
+    selected.clear();
+    for (const auto& group : groups)
+        selected.push_back(closestToModel(group.second, fit.alpha, fit.beta));
+    std::sort(selected.begin(), selected.end(),
+        [](const HighResObservation& a, const HighResObservation& b) { return a.n < b.n; });
+    if (!fitRobust(selected, fit, inliers)) return estimate;
+
+    estimate.validPartials = static_cast<int>(inliers.size());
+    estimate.minPartial = inliers.front().n;
+    estimate.maxPartial = inliers.back().n;
+    estimate.B = fit.beta / fit.alpha;
+    const double f1Squared = fit.alpha + fit.beta;
+    if (f1Squared > 0.0) estimate.f1Hz = std::sqrt(f1Squared);
+    estimate.weightedRmsCents = fit.weightedRmsCents;
+
+    const double dBdAlpha = -fit.beta / (fit.alpha * fit.alpha);
+    const double dBdBeta = 1.0 / fit.alpha;
+    const double varianceB = dBdAlpha * dBdAlpha * fit.covAlphaAlpha
+        + dBdBeta * dBdBeta * fit.covBetaBeta
+        + 2.0 * dBdAlpha * dBdBeta * fit.covAlphaBeta;
+    estimate.standardErrorB = varianceB > 0.0 ? std::sqrt(varianceB) : 0.0;
+
+    const int rankSpan = estimate.maxPartial * estimate.maxPartial
+        - estimate.minPartial * estimate.minPartial;
+    const bool physical = estimate.B >= 1e-6 && estimate.B <= 0.05
+        && estimate.f1Hz > 0.0;
+    estimate.identifiable = physical && estimate.validPartials >= 4
+        && estimate.maxPartial >= 6 && rankSpan >= 30;
+
+    // Stratified validation: fit the lower half of the retained ranks and
+    // report its prediction error on the upper half when each side is usable.
+    if (inliers.size() >= 5)
+    {
+        const size_t trainCount = std::max<size_t>(3, inliers.size() / 2);
+        if (inliers.size() - trainCount >= 2)
+        {
+            std::vector<HighResObservation> train(inliers.begin(), inliers.begin() + trainCount);
+            HighResFit cvFit;
+            if (fitWeighted(train, cvFit))
+            {
+                double sumSquared = 0.0;
+                for (auto it = inliers.begin() + trainCount; it != inliers.end(); ++it)
+                {
+                    const double error = residualCents(it->frequencyHz,
+                        modelFrequency(cvFit.alpha, cvFit.beta, it->n));
+                    sumSquared += error * error;
+                }
+                estimate.crossValidationRmsCents = std::sqrt(
+                    sumSquared / static_cast<double>(inliers.size() - trainCount));
+                estimate.crossValidationAvailable = true;
+            }
+        }
+    }
+
+    if (estimate.identifiable)
+    {
+        const double countFactor = std::min(1.0,
+            std::max(0.0, (estimate.validPartials - 3.0) / 4.0));
+        const double spanFactor = std::min(1.0, rankSpan / 100.0);
+        const double residualFactor = std::exp(-0.5 * std::pow(
+            estimate.weightedRmsCents / HIGH_RES_OUTLIER_CENTS, 2.0));
+        const double uncertaintyRatio = estimate.B > 0.0
+            ? estimate.standardErrorB / estimate.B : std::numeric_limits<double>::infinity();
+        const double uncertaintyFactor = std::isfinite(uncertaintyRatio)
+            ? 1.0 / (1.0 + uncertaintyRatio) : 0.0;
+        estimate.confidence = countFactor * spanFactor * residualFactor * uncertaintyFactor;
+    }
+    return estimate;
+}
 
 //-----------------------------------------------------------------------------
 //		     Main worker function running in an independent thread
@@ -65,7 +488,8 @@ FFTAnalyzer::FFTAnalyzer() :
 std::pair<FFTAnalyzerErrorTypes, std::shared_ptr<Key> > FFTAnalyzer::analyse (
         const Piano *piano,
         FFTDataPointer finalFFT,
-        int finalKey)
+        int finalKey,
+        const FFTWVector* rawPcm)
 {
     // consisty check
     EptAssert(piano, "Piano has to be set");
@@ -128,15 +552,11 @@ std::pair<FFTAnalyzerErrorTypes, std::shared_ptr<Key> > FFTAnalyzer::analyse (
             Q = estimateQuality();
             LogV("FFTAnalyzer: Quality measure (cents)    Q = %f", Q);
 
-            double cents = estimateFrequencyShift();
+            double cents = (f <= 1000.0 && mOptimalSuperpositionPartials >= 3)
+                ? estimateFrequencyShift() : 0.0;
             LogV("FFTAnalyzer: frequency correction cents C = %f", cents);
-            // C9: apply the frequency shift correction (behind a flag,
-            // disabled by default so the legacy behaviour is preserved).
-            // #define ENABLE_FREQ_SHIFT_CORRECTION 1
-            #ifdef ENABLE_FREQ_SHIFT_CORRECTION
             f *= pow(2.0, cents / 1200.0);
             LogV("FFTAnalyzer: corrected frequency f = %f", f);
-            #endif
         }
 
         // Create a new key:
@@ -154,6 +574,28 @@ std::pair<FFTAnalyzerErrorTypes, std::shared_ptr<Key> > FFTAnalyzer::analyse (
         // %zu is c++ standard, but windows doenst support this... workaround use int
         LogV("FFTAnalyzer: found %i peaks.", static_cast<int>(peaks.size()));
         key->setPeaks(peaks);
+
+        // Voie B (CDC 1.9) : diagnostic additionnel à partir du PCM brut.
+        // L'extraction ne remplace pas le B historique ci-dessus.
+        if (rawPcm && finalFFT->samplingRate > 0)
+        {
+            auto highRes = extractHighResPeaks(*rawPcm, finalFFT->samplingRate,
+                f, getExpectedInharmonicity(f));
+            if (!highRes.candidates.empty())
+            {
+                key->setHighResPeaks(highRes);
+                const auto estimate = estimateHighResInharmonicity(highRes);
+                key->setHighResInharmonicityEstimate(estimate);
+                LogI("HighResB key=%d: peaks=%d identifiable=%d f1=%.6f B=%.8g C=%.4f K=%d n=%d..%d",
+                    finalKey, static_cast<int>(highRes.candidates.size()),
+                    estimate.identifiable ? 1 : 0, estimate.f1Hz, estimate.B,
+                    estimate.confidence, estimate.validPartials,
+                    estimate.minPartial, estimate.maxPartial);
+                LogI("HighResB cross-check key=%d: B_legacy=%.8g B_spectral=%.8g deltaB=%.8g",
+                    finalKey, key->getMeasuredInharmonicity(), estimate.B,
+                    estimate.B - key->getMeasuredInharmonicity());
+            }
+        }
     }
     else
     {
@@ -555,6 +997,11 @@ double FFTAnalyzer::getExpectedInharmonicity (double f)
 
 double FFTAnalyzer::estimateInharmonicity(FFTDataPointer fftData, SpectrumType& spectrum, double f)
 {
+    // FFTAnalyzer est réutilisé pour plusieurs touches : aucun état de
+    // superposition ne doit survivre au changement de touche.
+    mOptimalSuperposition.clear();
+    mOptimalSuperpositionPartials = 0;
+
     // do not evaluate inharmonicity if parameters are invalid
     if (spectrum.size() == 0 or f < 20) return 0;
 
@@ -766,6 +1213,7 @@ double FFTAnalyzer::estimateInharmonicity(FFTDataPointer fftData, SpectrumType& 
     }
 
     LogV("FFTAnalyzer: fine B = %f (H = %f, nUsed = %d)", B, Hmin, bestNUsed);
+    mOptimalSuperpositionPartials = bestNUsed;
 
 #if CONFIG_ENABLE_XMGRACE
     Write("7-find-inharmonicity.dat", mOptimalSuperposition);
@@ -794,7 +1242,7 @@ double FFTAnalyzer::estimateInharmonicity(FFTDataPointer fftData, SpectrumType& 
 double FFTAnalyzer::estimateQuality ()
 {
     // if there is no such data return quality zero
-    if (mOptimalSuperposition.size()==0) return 0;
+    if (mOptimalSuperposition.size()==0 || mOptimalSuperpositionPartials < 3) return 0;
 
     // cut the superposition at the edges
     const int cut = static_cast<int>(mOptimalSuperposition.size()/2)-10;
@@ -833,15 +1281,22 @@ double FFTAnalyzer::estimateQuality ()
 
 double FFTAnalyzer::estimateFrequencyShift()
 {
+    if (mOptimalSuperpositionPartials < 3 || mOptimalSuperposition.size() < 20)
+        return 0.0;
+
     // cut out a section of 20 cents
     size_t start = mOptimalSuperposition.size()/2-10;
     size_t stop  = mOptimalSuperposition.size()/2+10;
-    if (start>=stop or stop>=mOptimalSuperposition.size()) return 0;
+    if (start>=stop or stop>mOptimalSuperposition.size()) return 0.0;
     SpectrumType vec = SpectrumType(mOptimalSuperposition.begin()+start,
                                     mOptimalSuperposition.begin()+stop);
 
-    // The deviation is the first moment of the distribution in this section
-    return MathTools::computeMoment(vec,1)-10;
+    // La fenêtre contient les bins 0..19 : son centre est 9,5.
+    double shift = MathTools::computeMoment(vec, 1) - 9.5;
+    if (!std::isfinite(shift)) return 0.0;
+    if (shift > 10.0) shift = 10.0;
+    if (shift < -10.0) shift = -10.0;
+    return shift;
 }
 
 

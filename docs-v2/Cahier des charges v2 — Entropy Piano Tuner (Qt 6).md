@@ -15,7 +15,7 @@
 - **Principe directeur** :
   1. Le module historique `entropyminimizer` reste intact : c'est la référence de non-régression.
   2. Le nouveau module `entropyminimizerv2` a sa **propre copie** du prétraitement (auditorypreprocessing). Les corrections 1.2 à 1.6 s'y appliquent, jamais à l'ancien module.
-  3. Le code partagé (FFT, signal, maths) n'est modifié que derrière un paramètre dont la valeur par défaut est l'ancien comportement. Si c'est impossible, on note que l'ancien moteur en bénéficie.
+  3. Par défaut, les changements du code partagé (FFT, signal, maths) sont isolés derrière un paramètre dont la valeur par défaut préserve l'ancien comportement. Exception décidée pour le point 1.0 : les corrections FFT s'appliquent globalement, y compris au moteur historique. Le point 1.9 ajoute une extraction de données au scan sans remplacer les résultats historiques existants.
   4. Les essais sur l'optimiseur (données figées) et ceux sur la FFT (signaux synthétiques, nouveaux scans) sont menés séparément, pour savoir ce qui a changé quoi.
 - **Notation des notes** : notation scientifique (A4 = 440 Hz, soit La3 en notation française). **Un piano n'a pas toujours 88 touches** : le nombre de touches N et l'indice de A4 (mKeyNumberOfA4) viennent des paramètres du piano. Les notes sont donc exprimées par rapport à A4 (F3 = A4−16, F4 = A4−4). Les numéros de touche donnés en exemple (A0 = 0, F3 = 32, F4 = 44, A4 = 48) ne valent que pour un piano de 88 touches commençant à A0. Contrainte vue dans le code : ComputeInitialTuningCurve s'arrête si mKeyNumberOfA4 ≤ 13 ou si N − mKeyNumberOfA4 ≤ 13.
 - **Reprise avec l'assistant** : il ne peut ouvrir que les liens collés dans le message (de préférence les liens Raw). Joindre ce document et les liens des fichiers à lire.
@@ -51,7 +51,7 @@
 | C11 | signalanalyzer.cpp | Fenêtre de Hann commentée, remplacée par un fondu linéaire de 2 % : fuite spectrale. | Scan | 1.7 |
 | C12 | keyboard.h, piano.cpp | mNumberOfBassKeys existe (défaut 28) ; Piano::getDefiningTempFrequency accepte déjà un double en cents. | Scan | 1.3, 2.1, 3.6 |
 | C13 | entropyminimizer.cpp (ComputeInitialTuningCurve, getTolerance) | Courbe initiale heuristique (interpolation linéaire A3–A5, poids fixes 0,3/0,7) et tolérance par touche, calculée par rapport à A4 (formule cubique) : ±5 à A4, ±8 à A3, ±7 à A5, ±15 à A2 et A6, ±30 à A0 et A7, environ ±35 à C8. La tolérance est ignorée par les mouvements de section et par une touche déjà hors tolérance. | Vérifié | 3.8 |
-| C14 | fichiers .ept | Contient uniquement les résultats d'analyse (recordedFrequency, measuredInharmonicity, computedFrequency) et le spectre logarithmique de 10 800 bins (`<spectrum>`), sans le son brut ni la FFT linéaire. Fréquences écrites avec 6 chiffres significatifs. | Vérifié | 0.1, 3.6 |
+| C14 | fichiers .ept | Aujourd'hui : résultats d'analyse et spectre logarithmique de 10 800 bins (`<spectrum>`), sans PCM brut ni FFT linéaire complète. Cible 1.9 : ajouter les candidats de pics haute résolution sans conserver le PCM. Fréquences de l'ancien format écrites avec 6 chiffres significatifs ; précision propre aux nouveaux pics à fixer en 1.9. | Vérifié | 0.1, 1.9, 3.6 |
 
 ## 3. Spécifications fonctionnelles et techniques
 
@@ -60,7 +60,7 @@
 **En bref.** Avant de modifier quoi que ce soit, on mesure comment l'ancien moteur se comporte, pour pouvoir dire ensuite si on s'améliore.
 
 - **0.1 Jeu de référence** : au moins 3 pianos enregistrés (droit et queue), sauvegardés en .ept, plus des signaux synthétiques contrôlés (f0 et B connus, bruit, doublets d'unissons).
-- **0.1 bis Plan d'essais (conséquence de C14)** : le .ept ne contient pas le son brut, et on ne conserve pas de fichiers WAV. Donc : (1) le prétraitement et l'optimiseur de la v2 se testent sur les anciens .ept, en comparaison avec l'ancien moteur ; (2) les correctifs FFT (1.0) se valident sur les signaux synthétiques, puis sur de nouveaux scans ; (3) le cycle complet (scan puis calcul) se teste sur de nouveaux scans de piano. Comparer l'ancienne et la nouvelle FFT sur deux scans différents mélangerait la correction et la variabilité d'un scan à l'autre : c'est le rôle des signaux synthétiques.
+- **0.1 bis Plan d'essais (conséquence de C14)** : le .ept ne contient pas le son PCM brut et aucun WAV n'est conservé. Les anciens .ept servent à tester le prétraitement et l'optimiseur ; les correctifs FFT (1.0) se valident d'abord sur signaux synthétiques, puis sur de nouveaux scans. Pour le point 1.9, chaque nouveau scan extrait et conserve les candidats de pics haute résolution pendant l'acquisition, quel que soit le moteur choisi ensuite ; le PCM est ensuite jeté. Les anciens .ept ne permettent donc pas de valider la voie PCM du 1.9.
 - **0.2 Mesure de base** : exécuter l'algorithme historique avec plusieurs graines ; relever la dispersion par touche (en cents), l'entropie finale et le temps. Conserver les courbes : elles servent de point de départ optionnel (3.3).
 - **0.3 Journal des essais (3.10) mis en place dès cette phase**, pour que toutes les mesures soient comparables.
 
@@ -68,7 +68,7 @@
 
 **En bref.** On améliore la mesure du son (fréquences, inharmonicité) et le nettoyage des spectres avant le calcul.
 
-- **1.0 Échelle FFT et sous-bin de f1** (derrière un paramètre, ancien comportement par défaut) : stocker la longueur exacte N\_fft dans FFTData (fq = q·Fs/N\_fft) ; activer l'interpolation parabolique sous-bin sur ln(amplitude) dans findAccuratePeakFrequency() ; tester estimateFrequencyShift() (sous réserve des trois précautions issues de la revue : drapeau de validité de la superposition entre 1 et 2,2 kHz, borne du shift à ±10 cents, correction du biais de −0,5 cent en soustrayant 9,5 et non 10). Valider d'abord sur signaux synthétiques (balayage de fréquences et de durées) : ne corriger que ce que le banc confirme. Le biais de l'interpolation dépend du fenêtrage (1.7).
+- **1.0 Échelle FFT et sous-bin de f1** : le chemin partagé utilise la longueur réelle N\_fft (fq = q·Fs/N\_fft) et l'interpolation parabolique sous-bin de `findAccuratePeakFrequency()`. `estimateFrequencyShift()` est appliqué lorsque la superposition de la touche courante a au moins 3 partiels fiables et que f1 ≤ 1 000 Hz ; la superposition est vidée à chaque touche pour éviter toute réutilisation d'état périmé. Le décalage est calculé autour de 9,5 et borné à ±10 cents. L'ancien comportement FFT n'est pas préservé : le nouveau comportement s'applique aussi au moteur historique. Valider sur signaux synthétiques (fréquences, durées, fenêtres), puis sur de nouveaux scans ; le biais d'interpolation dépend du fenêtrage (1.7).
 - **1.1 Pondération dBA** : conserver la courbe existante de convertToSPLA.
 - **1.2 Ordre du prétraitement** *(copie v2, validé sur données : 30/21/14 touches concernées E5 → A7 sur les trois .ept de test)* : exécuter extrapolateInharmonicity() avant cleanSpectrum().
 - **1.3 B fin et Break** *(copie v2)* : par touche, recherche en deux étapes (balayage grossier puis optimisation fine) avec pondération des partiels par rapport signal/bruit ; entre touches, ajustement robuste de ln B (Huber ou Theil-Sen) en deux segments, cordes filées \[0 .. breakKeyIndex−1\] et cordes nues \[breakKeyIndex .. N−1\]. breakKeyIndex vaut par défaut mNumberOfBassKeys mais reste modifiable (le pont des basses n'est pas forcément la limite filées / nues) ; à valider en traçant ln B selon la touche. 0 = désactivé. Moins de 6 valeurs valides dans un segment : repli sur getExpectedInharmonicity(f1).
@@ -76,11 +76,8 @@
 - **1.5 Échelle du mollificateur** *(copie v2)* : applyMollifier(key, scale, maxBassWidthCents), scale = 1 reproduit l'actuel. La largeur df = scale·(55/f + f/2000) est intrinsèquement décroissante avec la fréquence : le plafond maxBassWidthCents s'applique à toutes les fréquences mais ne mord que dans les graves (cap 50 cents : actif sous 44 Hz à scale=1, sous 62 Hz à scale=2, sous 150 Hz à scale=10 ; il ne toucherait l'aigu qu'au-delà de scale ≈ 100, hors domaine d'usage). Valeur à fixer sur données. Conserver le spectre avant mollification (voir 1.8).
 - **1.6 Coupure basse** *(copie v2)* : remplacer 5·ftom(f)/6 par ftom(5.0·f/6.0). À noter dans la non-régression.
 - **1.7 Fenêtrage temporel** : fenêtre paramétrable pour comparer, sur signaux synthétiques, le fondu actuel (2 %), Tukey (α entre 0,1 et 0,2), Hann et Blackman-Harris.
-- **1.8 Conservation du spectre avant mollification (spectrumcalculate)** *(implémenté, commit 69f705f, revu le 27/11/2026)* : chaque Key porte un cache optionnel mSpectrumCalculate (spectre pré-mollification) et sa signature. La chaîne (normalize, clean, cut, SPLA, extrapolate, improve) est recalculée à chaque exécution, puis le cache est rempli si absent ou si la signature (hash du spectre, f, B, PREPROCESSING_VERSION) ne correspond plus ; sinon il est réutilisé. Invalidation systématique dans setSpectrum, setRecordedFrequency, setMeasuredInharmonicity et clear(). Pas de repli sur mSpectrum (déjà mollifié) : cache vide = recalcul. Sérialisé dans le .ept seulement s'il est rempli ; les anciens .ept restent lisibles et les nouveaux .ept restent ouvrables par l'ancienne version (élément XML inconnu ignoré). Quatre points de suite :
-  - **Taille des .ept** : le fichier double environ (2 × 10 800 doubles par touche en texte). Assumé ; une précision réduite du cache est possible plus tard si nécessaire.
-  - **Portabilité de la signature** : std::hash<double> n'est pas garanti identique entre compilateurs/plateformes. Conséquence maximale : invalidation silencieuse du cache (jamais de corruption, le hash du spectre protège). Acceptable ; alternative propre si besoin : FNV-1a sur les bits des doubles, stable partout.
-  - **Contrôle de taille au chargement** : dans pianofileioxml.cpp, si la taille lue diffère de NumberOfBins, vider le cache et sa signature au lieu de le conserver avec un simple LogW (risque de restauration incohérente en 3.5).
-  - **Gain effectif reporté à 3.5** : dans le flux actuel la chaîne est recalculée avant le test de signature ; le cache ne sert que de fondation à la remollification multi-échelle (3.5) et à 2.4 (H_rec).
+- **1.8 Conservation en mémoire du spectre avant mollification (`spectrumcalculate`)** : chaque touche conserve pendant l'exécution une copie du spectre moteur après prétraitement et avant mollification. Cette copie sert à `H_moteur` (2.4) et permettra de restaurer le même spectre à chaque échelle du mollificateur (3.5), sans mollification en cascade. Le spectre source du `.ept` n'est pas remplacé. Le prétraitement est recalculé à chaque nouveau lancement ; le cache est volatil, non écrit ni relu dans le `.ept`. Les anciens tags éventuels `<spectrumcalculate>` sont ignorés et les nouveaux fichiers ne les écrivent pas. Le cache est vidé si les données sources correspondantes changent.
+- **1.9 Estimation spectrale de B par touche (nouvelle étude)** : à chaque nouveau scan, extraire les pics candidats haute résolution depuis le PCM brut avant son prétraitement, indépendamment du moteur qui sera sélectionné ensuite. Persister les candidats et leurs métadonnées dans un conteneur XML dédié `<highrespeaks>` avec des enfants `<highrespeak>` ; ne pas réutiliser `<peak>` (balise V1 d'affichage/reconnaissance). Ne pas enregistrer le PCM. Ajuster conjointement f1 et B par régression robuste pondérée par l'incertitude fréquentielle ; le SNR n'est un proxy de poids qu'après calibration. Fournir une confiance et des diagnostics. Ne pas remplacer automatiquement le B du moteur avant validation sur répétitions de scans réels et validation croisée entre partiels ; les tests synthétiques vérifient l'algorithme mais ne suffisent pas à établir sa validité sur piano. Voir le CDC spécial `CDC_1.9_Estimation_B_spectrale2.md`.
 
 ### Lot 2 — Interface, paramètres et indicateur d'entropie (Qt 6 / Qwt)
 
@@ -101,7 +98,7 @@
 
 **En bref.** On remplace le tirage au sort par une recherche systématique, plus précise, et on ajoute un point de départ construit comme le ferait un accordeur.
 
-- **3.1 Positionnement fractionnaire exact (0,1 cent)** : mPitch en double ; décalage exact = décalage entier + résidu fractionnaire constant par touche δ\_k = R\_k − rec\_k (R\_k = arrondi de la fréquence enregistrée en cents, δ\_k entre −0,5 et +0,5 cent), intégré dans le mollificateur : S'(m) = Σ c\[ms\]·w(ms − m + δ\_k) / norme. Aucun flou d'interpolation linéaire. Prérequis confirmé : les bins sont indexés en fréquence absolue (Key::IndexToFrequency ; 10 800 bins, soit 9 octaves de bins d'un cent). Dans la v2, getPitchET440 (retouche manuelle, arrondie à l'entier aujourd'hui) et getRecordedPitchET440AsInt passent aussi en double.
+- **3.1 Positionnement fractionnaire exact (pas de 0,1 cent)** : `mPitch` est représenté en double, en cents, et l'optimiseur explore les positions sur une grille de 0,1 cent. Pour chaque touche, conserver le résidu exact δ\_k = R\_k − rec\_k (R\_k = position enregistrée arrondie au cent le plus proche ; δ\_k ∈ [−0,5 ; +0,5] cent). Pour une position candidate p\_k, le déplacement spectral total est Δ\_k = p\_k − rec\_k = q\_k + φ\_k, où q\_k est le décalage entier en cents et φ\_k le résidu fractionnaire exact, incluant δ\_k et la position candidate. L'intégrer dans l'évaluation analytique du mollificateur : S'\_k,p(m) = Σ c\_k\[ms\]·w(ms − (m − q\_k) + φ\_k) / norme. **Ne pas approximer ce décalage par un mélange linéaire de bins voisins.** Des tables précalculées sont permises pour accélérer le calcul seulement si chaque fraction (dont les dixièmes de cent combinés au résidu propre à la touche) est calculée par la formule exacte du mollificateur, et non interpolée entre spectres décalés. Prérequis confirmé : les bins sont indexés en fréquence absolue (`Key::IndexToFrequency` ; 10 800 bins, soit 9 octaves de bins d'un cent). Dans V2, `getPitchET440` et `getRecordedPitchET440` (mesure et retouche manuelle) doivent préserver la précision fractionnaire, sans réarrondi à l'entier.
 - **3.2 Objectif unique et entropie incrémentale** : J(x) = H\_globale(x) + λ·Σ w\_k·(x\_{k+1} − 2·x\_k + x\_{k−1})², H étant l'entropie de Shannon de la superposition des N spectres. H = ln S − T/S avec S = Σ A\_j et T = Σ A\_j·ln A\_j. Minimiser H revient à maximiser l'interaction entre partiels de touches différentes : seuls les bins où plusieurs touches se recouvrent les couplent. Spectres prétraités stockés sous forme creuse ; mise à jour en O(bins non nuls) ; recalcul de T de zéro à la fin de chaque balayage, avec contrôle de concordance à tolérance relative (environ 1e-9).
 - **3.3 Optimisation globale finale (VNS déterministe)** : s'applique à un candidat complet de N notes ; distincte de la construction de 3.9.
   - Règle d'or : garder la meilleure solution connue (bestPitch, bestJ) ; toute exploration qui dégrade J est rejetée.
@@ -112,7 +109,7 @@
   - La tolérance de 3.8 s'applique à tous les mouvements. Arrêt : un cycle complet sans amélioration (ΔJ inférieur à 1e-10), borné par le budget de temps et l'annulation (cancelThread()).
 - **3.4 Régularisation de courbure** : pénalité sur la dérivée seconde, λ configurable (défaut 0 pour comparaison brute). Au Break (entre les touches b−1 et b), on atténue les deux termes qui le chevauchent, c'est-à-dire les motifs (b−2, b−1, b) et (b−1, b, b+1), soit 4 touches concernées ; le nombre de termes atténués reste réglable. Pas de borne dure sur la variation entre notes (la pente naturelle atteint 1 à 2 cents par touche aux extrémités).
 - **3.5 Multi-échelle** : recherche sur un calendrier décroissant d'échelles du mollificateur, chaque niveau initialisant le suivant (par exemple 32, 16, 12, 8, 6, 4, 3, 2, 1). L'entropie n'est comparable qu'au sein d'une même échelle. Chaque changement d'échelle restaure le spectre depuis le cache spectrumcalculate (1.8) puis remollifie : jamais de mollification en cascade.
-- **3.6 Raffinement sub-cent** : à l'échelle 1, grille locale de pas 0,1 cent via le décalage fractionnaire de 3.1, puis transmission de p + δ à Piano::getDefiningTempFrequency (qui accepte déjà un double). L'interpolation parabolique n'est utilisée que si l'entropie est lisse à l'échelle du cent. Précision du fichier : les fréquences du .ept sont écrites avec 6 chiffres significatifs, soit une résolution de 0,002 à 0,017 cent selon la fréquence, suffisante pour 0,1 cent ; vérifier à l'implémentation (modules/core/file/, non lu à ce jour) que le format d'écriture XML et les arrondis d'interface ne re-quantifient pas l'accordage raffiné.
+- **3.6 Raffinement final sub-cent** : à l'échelle 1, effectuer une recherche locale sur la grille de 0,1 cent définie par le positionnement exact du 3.1 ; ce point ne réintroduit aucune interpolation linéaire. Transmettre la position fractionnaire obtenue à `Piano::getDefiningTempFrequency` (qui accepte déjà un `double`). Une interpolation parabolique de l'objectif n'est envisageable que si sa validité est démontrée ; elle ne remplace pas l'évaluation exacte du mollificateur aux positions candidates. Précision du fichier : les fréquences du .ept sont écrites avec 6 chiffres significatifs, soit une résolution de 0,002 à 0,017 cent selon la fréquence, suffisante pour 0,1 cent ; vérifier à l'implémentation (modules/core/file/, non lu à ce jour) que le format d'écriture XML et les arrondis d'interface ne re-quantifient pas l'accordage raffiné.
 - **3.7 Architecture plug-in** : créer modules/algorithms/entropyminimizerv2/, enregistré via ALGORITHM\_CPP\_START, avec son XML de description, sélectionnable dans l'interface. Le bloc `<algorithms current>` à la fin du .ept indique que le format prévoit un algorithme courant et ses paramètres XML : avant de conclure qu'aucune modification du format n'est nécessaire, tester l'ouverture dans l'ancienne version d'un .ept enregistré avec entropyminimizerv2, et l'inverse.
 - **3.8 Tolérance, courbe initiale et ancrage au tempérament théorique**
   - **En bref** : la courbe initiale de l'ancien module (accord tempéré théorique avec l'étirement calculé à partir de B) reste la référence et le garde-fou. On n'invente pas un autre tempérament.
@@ -172,25 +169,25 @@
 - Fenêtre issue de la tolérance de l'ancien module trop étroite : repérer les bords de fenêtre dans le journal.
 - Pianos non standard (moins de 88 touches, A4 à un autre indice) : zone F3–F4 incomplète, indices en dur à proscrire.
 - Régularisation trop forte qui lisse des irrégularités réelles ; déterminisme à la précision des flottants seulement.
-- Cache spectrumcalculate (1.8) : taille des .ept doublée ; signature sensible à la plateforme (std::hash) avec au pire invalidation silencieuse du cache, jamais de corruption.
+- Pics haute résolution du 1.9 : valider la compatibilité XML, la taille ajoutée par touche et le comportement d'une ancienne version qui ouvre puis réenregistre le fichier. Le PCM brut n'est jamais persisté.
 
 ## 6. Plan de réalisation incrémental
 
 **En bref.** L'ordre des étapes, de la mesure de base à la validation.
 
 1. **Phase 0** (Lot 0) : scan complémentaire (mécanisme de plug-in, lecture de modules/core/file/), jeu de référence, mesures de base de l'ancien moteur, journal (3.10).
-2. **Phase 1** : squelette du module entropyminimizerv2 (3.7) avec copie du prétraitement ; corrections 1.2 et 1.6 dans cette copie ; correctifs FFT 1.0 derrière un paramètre, testés à part sur signaux synthétiques.
+2. **Phase 1** : squelette du module entropyminimizerv2 (3.7) avec copie du prétraitement ; corrections 1.2 et 1.6 dans cette copie ; correctifs FFT 1.0 testés sur signaux synthétiques. Les volets 1.0 s'appliquent au chemin partagé, l'ancien comportement n'étant pas conservé.
 3. **Phase 2** (3.1, 3.2, 2.4) : positionnement fractionnaire, accumulateur incrémental, indicateur H\_rec et H\_courbe (H\_moteur et H\_commun).
 4. **Phase 3** (3.3, 3.4, 3.8) : optimisation globale (niveaux 1 à 3), régularisation, tolérance cohérente.
 5. **Phase 3 bis** (3.9) : construction progressive, une fois 3.3 fonctionnel et les mesures de base disponibles ; évaluation selon le critère de succès.
 6. **Phase 4** (1.5, 3.5, 3.6) : multi-échelle et raffinement à 0,1 cent.
-7. **Phase 5** (1.3, 1.4, 1.7, 2.1, 2.2, Lot 4) : B fin et Break, tests improveHighFrequencyPeaks et fenêtrage, interface du Break, audit de la pondération, validation complète sur de nouveaux scans.
+7. **Phase 5** (1.3, 1.4, 1.7, 2.1, 2.2, 1.9, Lot 4) : B fin et Break, tests improveHighFrequencyPeaks et fenêtrage, interface du Break, audit de la pondération, capture PCM haute résolution et validation complète sur de nouveaux scans.
 
 ## 7. Questions ouvertes
 
 **En bref.** Ce qui reste à décider ou à vérifier.
 
-- Code FFT partagé : paramètre par module ou drapeau global ?
+- Point 1.9 : calibrage des seuils SNR, de l'identifiabilité, des poids et du score de confiance à partir des scans réels ; aucune substitution automatique de B avant validation.
 - Séquences de l'Annexe A : choix de l'étape 6 de la méthode 1 (D#4 ou C#3) ; placement des octaves de la méthode 2 (G4 hors zone).
 - Pianos dont le clavier ne contient pas toute la zone F3–F4 : quelle octave de tempérament utiliser, et quelles notes sauter (3.9) ?
 - Fenêtre issue de la tolérance de l'ancien module suffisante pour l'octave centrale (réponse du journal) ?
@@ -206,6 +203,7 @@
 - **V2.4** : ancrage sur le tempérament théorique, Break à 4 touches, trois étapes de 3.9 avec fenêtre égale à la tolérance de l'ancien module, critère de succès, résumés « En bref », annexe des séquences.
 - **V2.5** : nombre de touches variable (N, notes relatives à A4), contenu des .ept établi (C14) et plan d'essais sans WAV, arrondis de getPitchET440, précision XML ramenée à une phrase, test d'ouverture croisée des .ept, séquences complétées (A3 en méthode 1, F3 en méthode 2).
 - **V2.8** : intégration de la revue du 1.5 bis (1.8) : spécification complète du cache spectrumcalculate, clarification de la portée du cap du mollificateur (1.5), dépendance de 3.5 au cache, risques .ept et portabilité du hash, double référentiel H_moteur / H_commun (2.4).
+- **V2.9** : ajout du point 1.9 (estimation spectrale de B depuis le PCM au scan, candidats haute résolution persistés sans conserver l'audio), décision d'extraire ces pics pour chaque nouveau scan quel que soit le moteur ultérieur, schéma XML distinct de `<peak>`, mise à jour du point 1.8 en cache mémoire uniquement et état du point 1.0 après activation de la correction multi-partiels.
 
 ## 9 — Amélioration à envisager
 - 9.1 Robustesse des valeurs d'inharmonicité B mesurées
@@ -309,74 +307,31 @@ Couvre les 13 notes de F3 à F4.
 
 
 
-## Annexe B — Conservation du spectre avant mollification (1.8)
+## Annexe B — Conservation en mémoire du spectre pré-mollification (1.8)
 
-**En bref.** On conserve le spectre préparé par v2 avant `applyMollifier`, dans un champ optionnel `spectrumcalculate` du `.ept`. Ce cache permet de reconstruire les spectres à chaque échelle du mollificateur et de calculer H_rec/H_courbe. Les anciens fichiers sans cache restent utilisables.
+**Décision V2.9.** `spectrumcalculate` est un cache de travail volatil. Il n'est pas sérialisé dans le `.ept` et n'est pas rechargé depuis un fichier. Le prétraitement moteur est donc recalculé au lancement de chaque nouveau calcul.
 
-### Contexte
+### Rôle du cache
 
-`applyMollifier` modifie le spectre de manière irréversible. Le multi-échelle (3.5) doit pouvoir appliquer plusieurs mollificateurs au même spectre préparé. L’indicateur 2.4 doit également comparer H_rec (décalage nul) et H_courbe avec la même chaîne de prétraitement.
+`applyMollifier` modifie le spectre de travail. `spectrumcalculate` conserve en mémoire la copie préparée par le moteur avant mollification, afin de pouvoir construire `H_moteur` (2.4) et de restaurer cette copie avant chaque échelle de mollification (3.5). Il ne remplace jamais le spectre enregistré `<spectrum>` : celui-ci reste la source pour les calculs et pour `H_commun`.
 
-### Données et traitement
+### Cycle de vie
 
-Le champ `spectrum` reste le spectre issu de l’analyse et sert de source au prétraitement. Le champ `spectrumcalculate` contient une copie dérivée de 10 800 bins après la chaîne de prétraitement v2 et avant `applyMollifier` : normalisation, extrapolation de B, nettoyage, coupure basse, conversion SPLA et amélioration éventuelle des pics aigus. L’ordre effectif de ces opérations est celui du code v2 ; en particulier, l’extrapolation de B précède le nettoyage lorsque cette chaîne est utilisée.
+- Au début d'un calcul, repartir du `<spectrum>` source et exécuter le prétraitement complet.
+- Après `normalize`, `clean`, `cut`, conversion SPLA et amélioration éventuelle des pics, copier le résultat dans `mSpectrumCalculate`, avant `applyMollifier`.
+- Garder le cache dans la copie locale du piano et le réutiliser pendant cette exécution pour `H_moteur` et les futurs niveaux de 3.5.
+- Le détruire avec l'instance du calcul. Un nouveau calcul reconstruit le cache depuis le spectre source.
+- Invalider la copie si le spectre source, la fréquence ou le B de la touche change pendant son cycle de vie.
 
-Le cache est une donnée calculée, pas une copie de `spectrum`. Le code ne doit jamais considérer un `<spectrum>` sans cache comme déjà prétraité.
+### Compatibilité `.ept`
 
-### Lecture et repli
+Le lecteur ignore les éventuels anciens champs `<spectrumcalculate>` et `<spectrumcalculatesignature>` ; le writer ne les émet plus. Aucun changement de taille du `.ept` n'est attendu au titre du point 1.8. Cette décision évite de dupliquer les spectres, de maintenir une signature persistante et de risquer de réutiliser un cache périmé après réouverture.
 
-- Si `spectrumcalculate` existe et que sa signature de validité correspond aux données et paramètres courants, le charger comme spectre prétraité.
-- Si le cache est absent ou invalide, repartir de `spectrum`, exécuter toute la chaîne de prétraitement v2, puis produire un nouveau `spectrumcalculate` en mémoire.
-- L’absence de cache ne doit pas empêcher l’ouverture ou le calcul d’un ancien `.ept`, ni déclencher d’avertissement destiné à l’utilisateur. Un message de diagnostic interne peut indiquer qu’un cache est recalculé.
-- Ne pas générer un cache en copiant simplement `spectrum` dans `spectrumcalculate`. Aucun script de conversion ne doit effectuer cette copie.
+Les données `<highrespeaks>` du point 1.9 sont distinctes : elles conservent une liste compacte de candidats extraits du PCM lors du scan, pas le spectre moteur prétraité.
 
-### État de l’implémentation au 27/11/2026
+### Vérifications
 
-**Codé, à tester :** stockage de `mSpectrumCalculate` dans `Key`, lecture/écriture des champs XML `<spectrumcalculate>` et `<spectrumcalculatesignature>`, invalidation lors du changement du spectre, de la fréquence enregistrée ou du B mesuré, et création d’une copie avant `applyMollifier`.
-
-**À compléter :** le prétraitement est encore exécuté à chaque calcul et le cache n’est pas encore lu pour alimenter le calcul. La réutilisation effective pour le multi-échelle (3.5) et H_rec/H_courbe (2.4) reste à implémenter avec ces fonctions. Le cache actuel est donc conservé et sérialisé, mais ne procure pas encore ces usages.
-
-La signature actuellement codée inclut `spectrum`, `recordedFrequency`, `measuredInharmonicity` et `PREPROCESSING_VERSION`. Elle ne comprend pas encore les paramètres effectifs de prétraitement ni les données piano qui déterminent le Break automatique. Il faut les inclure avant de considérer un cache comme valide. Le code utilise actuellement `std::hash` ; sa stabilité entre implémentations ou versions n’étant pas garantie, le format de signature doit être choisi pour permettre une invalidation fiable.
-### Validité et invalidation
-
-Le cache doit porter une signature permettant de savoir s’il correspond encore à ses entrées. Cette signature comprend au minimum une version de la chaîne de prétraitement, les paramètres effectifs et les données sources dont dépend le résultat.
-
-Invalider le cache si l’un des éléments suivants change :
-
-- le spectre source, la fréquence enregistrée ou le B mesuré d’une touche ;
-- les données du piano qui affectent le calcul, notamment le nombre de touches, l’indice de A4 ou le nombre de touches de basse utilisé pour déterminer automatiquement le Break ;
-- les paramètres de prétraitement, notamment `highFrequencyPeaksPolicy`, `inharmonicityPolicy` et la valeur effective de `breakKeyIndex` ;
-- la version de la chaîne de prétraitement ou toute constante de prétraitement intégrée au code.
-
-Les paramètres appliqués après la création du cache, comme `scale` et `maxBassWidth` du mollificateur, ne l’invalident pas. Une invalidation globale du fichier est acceptable et plus simple à maintenir qu’une invalidation touche par touche.
-
-Après invalidation, le cache est recalculé au prochain calcul et enregistré lors de la prochaine sauvegarde. Un réenregistrement ou une modification des données pendant un calcul doit être empêché, ou explicitement traité comme non pris en charge ; l’interface devrait désactiver « Enregistrer » pendant ce calcul.
-
-### Écriture et compatibilité
-
-`<spectrumcalculate>` est écrit dans chaque `<key>` lors de la sauvegarde, une fois le cache calculé. Il n’y a pas de sauvegarde automatique. Sans sauvegarde, le cache sera recalculé au prochain calcul.
-
-Les anciens `.ept` sans ce champ restent chargeables. La compatibilité des nouveaux fichiers avec l’ancienne version doit être vérifiée concrètement : celle-ci doit pouvoir ouvrir, puis sauvegarder le fichier sans supprimer ni corrompre le champ inconnu. Ne pas présumer que TinyXML-2 préserve les balises inconnues sans test.
-
-### Modifications prévues
-
-| Fichier | Modification |
-| --- | --- |
-| `modules/core/file/pianofileioxml.cpp/h` | Lecture et écriture de `<spectrumcalculate>` et de sa signature de validité. |
-| `modules/core/piano/key.cpp/h` | Stockage du cache et de sa validité ; accès séparé au spectre source et au cache prétraité. |
-| `modules/algorithms/entropyminimizerv2/auditorypreprocessing.cpp` | Création du cache après le prétraitement, avant `applyMollifier`. |
-| `modules/algorithms/entropyminimizerv2/entropyminimizerv2.cpp` | Réutilisation du cache valide pour les niveaux du mollificateur et H_rec/H_courbe. |
-
-### Points d’attention
-
-- Le champ double la quantité de spectres stockés ; la taille textuelle du `.ept` peut augmenter d’environ 14 Mo pour 88 touches. Mesurer la taille réelle sur un fichier représentatif.
-- Les calculs parallèles ou les interruptions doivent laisser le cache dans un état clairement valide ou invalide, jamais partiellement écrit comme valide.
-- La sauvegarde croisée depuis l’ancienne version doit préserver le champ inconnu ; ce comportement est à démontrer par un test d’ouverture et de sauvegarde.
-
-### Tests
-
-- **Ancien fichier sans cache** : il s’ouvre et calcule en repartant de `spectrum` et en exécutant le prétraitement complet.
-- **Équivalence cache** : comparer, dans la même version et avec les mêmes paramètres, le résultat d’un calcul sans cache à celui après sauvegarde, réouverture et réutilisation du cache. Les spectres préparés et résultats doivent correspondre dans la tolérance numérique définie.
-- **Invalidation** : modifier le spectre, une fréquence, un B ou un paramètre de prétraitement ; vérifier que l’ancien cache est ignoré et recalculé.
-- **Mollificateur** : modifier uniquement `scale` ou `maxBassWidth` ; vérifier que le cache pré-mollification est réutilisé, puis que le spectre mollifié est recalculé.
-- **Compatibilité croisée** : ouvrir puis sauvegarder un `.ept` avec cache dans l’ancienne version et vérifier que le champ est préservé et que le reste du fichier demeure valide.
+- Vérifier que le prétraitement moteur laisse inchangé le `<spectrum>` source du piano qui sera sauvegardé.
+- Vérifier que `H_commun` est calculé depuis le spectre source et que `H_moteur` exploite la chaîne moteur.
+- Pour 3.5, vérifier que chaque niveau repart de la même copie pré-mollification en mémoire, jamais du spectre déjà mollifié au niveau précédent.
+- Vérifier que l'ouverture d'un ancien `.ept` contenant les anciens tags de cache fonctionne, que ces tags sont ignorés et qu'une nouvelle sauvegarde ne les réécrit pas.

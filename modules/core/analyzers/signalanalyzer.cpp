@@ -376,7 +376,8 @@ void SignalAnalyzer::analyzeSignal()
 
     // check the audio signal for possible
     // clipping effects and unusually long strings of zero amplitudes
-    detectClipping(mDataBuffer.getOrderedData());
+    const FFTWVector rawPcm = mDataBuffer.getOrderedData();
+    detectClipping(rawPcm);
 
     CHECK_CANCEL_THREAD;
 
@@ -404,7 +405,7 @@ void SignalAnalyzer::analyzeSignal()
     if (mAnalyzerRole == ROLE_RECORD_KEYSTROKE)
     {
         // returns a pair consisting of error code and key-shared-ptr
-        auto result = mFFTAnalyser.analyse(mPiano, mPowerspectrum, keynumber);
+        auto result = mFFTAnalyser.analyse(mPiano, mPowerspectrum, keynumber, &rawPcm);
 
         if (result.first != FFTAnalyzerErrorTypes::ERR_NONE) // if error
             MessageHandler::send<MessageNewFFTCalculated>(result.first);

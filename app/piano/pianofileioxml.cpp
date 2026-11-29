@@ -26,6 +26,7 @@
 #include <sstream>
 
 #include "core/adapters/xmlfactory.h"
+#include "core/analyzers/fftanalyzer.h"
 #include "core/calculation/calculationmanager.h"
 #include "core/system/eptexception.h"
 #include "core/system/log.h"
@@ -88,27 +89,36 @@ void PianoFileIOXml::write(QIODevice *device, const Piano &piano) const {
     const Key::SpectrumType& spectrum(key.getSpectrum());
     writer.writeDoubleListElement("spectrum", spectrum);
 
-    // V2 (cahier des charges 1.5): spectre avant mollification.
-    // Écrit seulement s'il a été rempli (donc après un premier calcul).
-    // Les anciens .ept n'ont pas ce champ, et les nouveaux .ept lus par
-    // l'ancienne version l'ignorent (QXmlStreamReader ignore les inconnus).
-    if (key.hasSpectrumCalculate()) {
-        const Key::SpectrumType& spectrumCalc(key.getSpectrumCalculate());
-        writer.writeDoubleListElement("spectrumcalculate", spectrumCalc);
-
-        // V2 (1.5): signature du cache.
-        if (key.hasSpectrumCalculateSignature()) {
-            writer.writeTextElement("spectrumcalculatesignature",
-                key.getSpectrumCalculateSignature());
-        }
-    }
-
     // peaks
     for (auto peak : key.getPeaks()) {
       writer.writeStartElement("peak");
       writer.writeAttribute("frequency", peak.first);
       writer.writeAttribute("intensity", peak.second);
       writer.writeEndElement(); // peak
+    }
+
+    const auto& highRes = key.getHighResPeaks();
+    if (!highRes.candidates.empty()) {
+      writer.writeStartElement("highrespeaks");
+      writer.writeAttribute("version", highRes.version);
+      writer.writeAttribute("extractorVersion", highRes.extractorVersion);
+      writer.writeAttribute("samplingRateHz", highRes.samplingRateHz);
+      writer.writeAttribute("analysisSamples", highRes.analysisSamples);
+      writer.writeAttribute("fftSize", highRes.fftSize);
+      writer.writeAttribute("window", highRes.window);
+      writer.writeAttribute("zeroPaddingFactor", highRes.zeroPaddingFactor);
+      writer.writeAttribute("f1SeedHz", highRes.f1SeedHz);
+      writer.writeAttribute("bSeed", highRes.bSeed);
+      for (const auto& candidate : highRes.candidates) {
+        writer.writeStartElement("highrespeak");
+        writer.writeAttribute("n", candidate.n);
+        writer.writeAttribute("frequencyHz", candidate.frequencyHz);
+        writer.writeAttribute("intensity", candidate.intensity);
+        writer.writeAttribute("snrLinear", candidate.snrLinear);
+        writer.writeAttribute("candidate", candidate.candidate);
+        writer.writeEndElement(); // highrespeak
+      }
+      writer.writeEndElement(); // highrespeaks
     }
 
     writer.writeEndElement(); // key
@@ -305,9 +315,14 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
             }
 
             Key &key = keyboard[keyIndex];
+            // Ne pas réutiliser un ancien cache persistant : le spectre moteur
+            // est recalculé en mémoire à chaque lancement.
+            key.getSpectrumCalculate().clear();
+            key.setSpectrumCalculateSignature("");
 
             // clear the peaks list
             key.getPeaks().clear();
+            key.clearHighResPeaks();
 
             // reset the specturum
             std::fill(key.getSpectrum().begin(), key.getSpectrum().end(), 0);
@@ -349,35 +364,55 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
 
                   spectrum = readSpectrum;
               }
-              else if (reader.name() == "spectrumcalculate") {
-                  // V2 (cahier des charges 1.8): spectre avant mollification.
-                  std::vector<double> readSpectrum =
-                      reader.queryDoubleVectorText();
-                  if (readSpectrum.size() != static_cast<size_t>(Key::NumberOfBins)) {
-                      LogW("spectrumcalculate size mismatch (%zu != %zu), clearing cache",
-                          readSpectrum.size(), static_cast<size_t>(Key::NumberOfBins));
-                      key.setSpectrumCalculate(Key::SpectrumType());
-                      key.setSpectrumCalculateSignature("");
-                  }
-                  else {
-                      key.setSpectrumCalculate(readSpectrum);
-                  }
-              }
-
-              else if (reader.name() == "spectrumcalculatesignature") {
-                  // V2 (1.5): signature du cache.
-                  key.setSpectrumCalculateSignature(reader.queryStringText());
-              }
               else if (reader.name() == "peak") {
                   qreal frequency = reader.queryRealAttribute("frequency", -1);
                   qreal intensity = reader.queryRealAttribute("intensity", -1);
                   key.getPeaks()[frequency] = intensity;
+              }
+              else if (reader.name() == "highrespeaks") {
+                  auto& highRes = key.getHighResPeaks();
+                  highRes.version = reader.queryIntAttribute("version", 0);
+                  highRes.extractorVersion = reader.queryIntAttribute("extractorVersion", 0);
+                  highRes.samplingRateHz = reader.queryRealAttribute("samplingRateHz", 0.0);
+                  highRes.analysisSamples = reader.queryIntAttribute("analysisSamples", 0);
+                  highRes.fftSize = reader.queryIntAttribute("fftSize", 0);
+                  highRes.window = reader.queryStringAttribute("window", std::string());
+                  highRes.zeroPaddingFactor = reader.queryIntAttribute("zeroPaddingFactor", 0);
+                  highRes.f1SeedHz = reader.queryRealAttribute("f1SeedHz", 0.0);
+                  highRes.bSeed = reader.queryRealAttribute("bSeed", 0.0);
+
+                  while (!reader.atEnd()) {
+                    reader.readNext();
+                    if (reader.isEndElement() && reader.name() == "highrespeaks")
+                      break;
+                    if (!reader.isStartElement() || reader.name() != "highrespeak")
+                      continue;
+
+                    Key::HighResPeakCandidate candidate;
+                    candidate.n = reader.queryIntAttribute("n", 0);
+                    candidate.frequencyHz = reader.queryRealAttribute("frequencyHz", 0.0);
+                    candidate.intensity = reader.queryRealAttribute("intensity", 0.0);
+                    candidate.snrLinear = reader.queryRealAttribute("snrLinear", 0.0);
+                    candidate.candidate = reader.queryIntAttribute("candidate", 0);
+                    highRes.candidates.push_back(candidate);
+                  }
               }
               else {
                   // QXmlStreamReader ignore les éléments inconnus : on ne loggue
                   // plus "Invalid child xml element" pour rester compatible.
                   // LogW("Invalid child xml element '%s'", reader.name().c_str());
               }
+            }
+            if (!key.getHighResPeaks().candidates.empty()) {
+              key.setHighResInharmonicityEstimate(
+                  FFTAnalyzer::estimateHighResInharmonicity(key.getHighResPeaks()));
+              const auto& estimate = key.getHighResInharmonicityEstimate();
+              LogI("HighResB loaded key=%d: identifiable=%d f1=%.6f B=%.8g C=%.4f K=%d",
+                  keyIndex, estimate.identifiable ? 1 : 0, estimate.f1Hz,
+                  estimate.B, estimate.confidence, estimate.validPartials);
+              LogI("HighResB loaded cross-check key=%d: B_legacy=%.8g B_spectral=%.8g deltaB=%.8g",
+                  keyIndex, key.getMeasuredInharmonicity(), estimate.B,
+                  estimate.B - key.getMeasuredInharmonicity());
             }
           }
         } else if (reader.name() == "algorithms") {

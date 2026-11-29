@@ -46,6 +46,9 @@ public:
     /// Available message types:
     enum MessageTypes
     {
+        MSG_ENTROPY_UPDATE,                    ///< V2 (2.4): H_rec, H_courbe, ΔH
+        MSG_EVALUATE_ENTROPY,                  ///< V2 (2.4): demande d'évaluation H_rec/H_courbe
+
         // Bare messages without appended data
         MSG_CLEAR_RECORDING,                    ///< called when the recording was cleared
         MSG_RECORDING_STARTED,                  ///< keystroke recognized and recording started
@@ -68,7 +71,6 @@ public:
         MSG_STROBOSCOPE_EVENT,                  ///< stroboscope message
         MSG_TUNING_DEVIATION,                   ///< tuning deviation curve has been updated
         MSG_SIGNAL_ANALYSIS,                    ///< Analysis of the signal state changed (start, end)
-        MSG_SPECTRUM_CALCULATE,                 ///< Pre-mollified spectrum cache updated for a key
     };
 
 public:

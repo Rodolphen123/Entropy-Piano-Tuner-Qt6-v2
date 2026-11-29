@@ -22,6 +22,10 @@
 //=============================================================================
 
 #include "calculationprogressgroup.h"
+#include "core/messages/messageentropyupdate.h"
+#include "core/messages/messageevaluateentropy.h"
+#include "core/messages/messagehandler.h"         // pour MessageHandler::send
+#include "core/messages/messageevaluateentropy.h"  // pour MessageEvaluateEntropy
 
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -65,6 +69,19 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
       mCalculationInProgress(false)
 {
     QVBoxLayout *mainLayout = qobject_cast<QVBoxLayout*>(mMainWidgetContainer->layout());
+
+    // V2 (2.4): affichage des entropies (H_moteur et H_commun).
+    QHBoxLayout* entropyLayout = new QHBoxLayout;
+    mainLayout->addLayout(entropyLayout);
+
+    entropyLayout->addWidget(new QLabel(tr("H_moteur:")));
+    entropyLayout->addWidget(mEntropyMoteurLabel = new QLabel(tr("—")));
+    mEntropyMoteurLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+    entropyLayout->addWidget(new QLabel(tr("H_commun:")));
+    entropyLayout->addWidget(mEntropyCommunLabel = new QLabel(tr("—")));
+    mEntropyCommunLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
     QHBoxLayout *statusTextLayout = new QHBoxLayout;
     mainLayout->addLayout(statusTextLayout);
 
@@ -119,6 +136,12 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
     progressLayout->addWidget(showAlgorithmInfo);
     QObject::connect(showAlgorithmInfo, SIGNAL(clicked()), this, SLOT(showAlgorithmInfo()));
 
+    // V2 (2.4): bouton « Évaluer l'entropie » (calcul hors optimisation).
+    QPushButton* evaluateButton = new MinSizePushButton(tr("Évaluer"));
+    progressLayout->addWidget(evaluateButton);
+    QObject::connect(evaluateButton, SIGNAL(clicked()), this, SLOT(evaluateEntropy()));
+    mEvaluateButton = evaluateButton;
+
     mainLayout->addStretch();
 
     // Reset the calculation
@@ -153,6 +176,8 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         {
         case MessageCaluclationProgress::CALCULATION_STARTED:
             mCalculationInProgress = true;
+            mEntropyMoteurLabel->setText(tr("—"));
+            mEntropyCommunLabel->setText(tr("—"));
             // we started this calculation
             mStatusLabel->setText(tr("Calculation started"));
             mStartCancelButton->setText(tr("Stop calculation"));
@@ -213,6 +238,27 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         }
     } else if (m->getType() == Message::MSG_PROJECT_FILE) {
         updateTitle();
+    }
+    else if (m->getType() == Message::MSG_ENTROPY_UPDATE)
+    {
+        auto meu(std::static_pointer_cast<MessageEntropyUpdate>(m));
+        mEntropyMoteurLabel->setText(
+            QString("H_rec = %1   H_courbe = %2   ΔH = %3")
+            .arg(meu->getHRecMoteur(), 0, 'f', 6)
+            .arg(meu->getHCourbeMoteur(), 0, 'f', 6)
+            .arg(meu->getDeltaHMoteur(), 0, 'f', 6));
+        if (meu->hasCommonValues())
+        {
+            mEntropyCommunLabel->setText(
+                QString("H_rec = %1   H_courbe = %2   ΔH = %3")
+                .arg(meu->getHRecCommun(), 0, 'f', 6)
+                .arg(meu->getHCourbeCommun(), 0, 'f', 6)
+                .arg(meu->getDeltaHCommun(), 0, 'f', 6));
+        }
+        else
+        {
+            mEntropyCommunLabel->setText(tr("Calculé à la fin"));
+        }
     }
 }
 
@@ -329,4 +375,11 @@ void CalculationProgressGroup::showAlgorithmInfo()
     dialog.exec();
     CalculationManager::getSingleton().setCurrentAlgorithmInformation(dialog.getAlgorithmInformation());
     updateTitle();
+}
+
+void CalculationProgressGroup::evaluateEntropy()
+{
+    // V2 (2.4): demande l'évaluation à EntropyEvaluatorManager.
+    // Le résultat arrivera via MSG_ENTROPY_UPDATE.
+    MessageHandler::send<MessageEvaluateEntropy>();
 }

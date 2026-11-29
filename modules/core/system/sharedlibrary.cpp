@@ -32,11 +32,12 @@ void SharedLibrary::close() {
     LogI("SharedLibrary '%s' closed.", mPath.c_str());
 }
 
-bool SharedLibrary::sym(const char *name, void **ptr) {
+bool SharedLibrary::sym(const char *name, void **ptr, bool logIfMissing) {
     EptAssert(mOpen, "Library has to be open before calling sym.");
 
     if (uv_dlsym(&mLib, name, ptr)) {
-        LogW("Symbol '%s' not found, error: %s", name, uv_dlerror(&mLib));
+        if (logIfMissing)
+            LogW("Symbol '%s' not found, error: %s", name, uv_dlerror(&mLib));
         return false;
     }
     return true;

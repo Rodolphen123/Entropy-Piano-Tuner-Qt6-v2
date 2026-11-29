@@ -51,7 +51,13 @@ public:
     std::pair<FFTAnalyzerErrorTypes, std::shared_ptr<Key> > analyse(
             const Piano *piano,
             FFTDataPointer finalFFT,
-            int finalKey);
+            int finalKey,
+            const FFTWVector* rawPcm = nullptr);
+
+    // Estimation diagnostique recalculée depuis les candidats persistés.
+    // Elle ne remplace jamais automatiquement le B_mesure utilisé par V2.
+    static Key::HighResInharmonicityEstimate estimateHighResInharmonicity(
+        const Key::HighResPeaksMetadata& peaks);
 
     FrequencyDetectionResult detectFrequencyOfKnownKey(
             FFTDataPointer finalFFT,
@@ -64,7 +70,9 @@ private:
     const int NumberOfBins=Key::NumberOfBins;
 
     SpectrumType mOptimalSuperposition;         ///< Superposition of the partials
+    int mOptimalSuperpositionPartials = 0;      ///< Partiels fiables de la touche courante
     FFT_Implementation mFFT;                    ///< Instance of FFT implementation
+    FFT_Implementation mHighResFFT;             ///< Plan FFT dédié à l'extraction Voie B
     SpectrumType mCurrentKernel;                ///< The current kernel for the key detection
     const Key *mCurrentKernelKey;               ///< The key of which mCurrentKernel belongs to
 
@@ -84,6 +92,8 @@ private:
     double estimateQuality ();
     double estimateFrequencyShift();
     PeakListType identifyPeaks (FFTDataPointer fftData, const SpectrumType &spectrum, const double f, const double B);
+    Key::HighResPeaksMetadata extractHighResPeaks(
+        const FFTWVector& rawPcm, int samplingRate, double f1SeedHz, double bSeed);
 
     void Write(std::string filename, SpectrumType &v); // only for development
     void Write(std::string filename, FFTComplexVector &v);

@@ -1,0 +1,54 @@
+/*****************************************************************************
+ * Copyright 2016 Haye Hinrichsen, Christoph Wick
+ *
+ * This file is part of Entropy Piano Tuner.
+ *
+ * Entropy Piano Tuner is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by the
+ * Free Software Foundation, either version 3 of the License, or (at your
+ * option) any later version.
+ *****************************************************************************/
+
+ //=============================================================================
+ //                       Message : entropy update (V2 2.4)
+ //=============================================================================
+
+#ifndef MESSAGEENTROPYUPDATE_H
+#define MESSAGEENTROPYUPDATE_H
+
+#include "prerequisites.h"
+#include "messages/message.h"
+
+///////////////////////////////////////////////////////////////////////////////
+/// \brief Message transporting H_rec, H_courbe and ΔH in two referentials.
+///////////////////////////////////////////////////////////////////////////////
+
+class EPT_EXTERN MessageEntropyUpdate : public Message
+{
+public:
+    MessageEntropyUpdate(double hRecMoteur,
+        double hCourbeMoteur,
+        double hRecCommun,
+        double hCourbeCommun,
+        bool commonAvailable = true);
+
+    double getHRecMoteur()    const { return mHRecMoteur; }
+    double getHCourbeMoteur() const { return mHCourbeMoteur; }
+    double getHRecCommun()    const { return mHRecCommun; }
+    double getHCourbeCommun() const { return mHCourbeCommun; }
+    bool hasCommonValues() const { return mCommonAvailable; }
+
+    double getDeltaHMoteur()  const { return mHCourbeMoteur - mHRecMoteur; }
+    double getDeltaHCommun()  const { return mHCourbeCommun - mHRecCommun; }
+
+private:
+    double mHRecMoteur;
+    double mHCourbeMoteur;
+    double mHRecCommun;
+    double mHCourbeCommun;
+    bool mCommonAvailable;
+};
+
+typedef std::shared_ptr<MessageEntropyUpdate> MessageEntropyUpdatePtr;
+
+#endif // MESSAGEENTROPYUPDATE_H

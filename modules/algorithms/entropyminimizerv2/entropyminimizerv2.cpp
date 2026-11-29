@@ -26,6 +26,8 @@
 
 #include "entropyminimizerv2.h"
 #include "entropyevaluator.h"
+#include "core/messages/messageentropyupdate.h"
+#include "entropyevaluatormanager.h"
 
 #include <random>
 #include <iostream>
@@ -40,12 +42,20 @@
 #include "core/messages/messagehandler.h"
 #include "core/messages/messagechangetuningcurve.h"
 #include "core/messages/messagecaluclationprogress.h"
-#include "core/messages/messagespectrumcalculate.h"
 
 #include "auditorypreprocessing.h"
 
 
 ALGORITHM_CPP_START(entropyminimizerv2)
+
+#if !defined(EPT_STATIC_ALGORITHMS)
+// Appelé par CalculationManager après le chargement de la DLL, hors des
+// constructeurs statiques exécutés sous le verrou du chargeur Windows.
+extern "C" ALGORITHM_PLUGIN_EXPORT void initializePlugin()
+{
+    EntropyEvaluatorManager::getInstance();
+}
+#endif
 
 //-----------------------------------------------------------------------------
 //                             Constructor
@@ -159,6 +169,10 @@ void EntropyMinimizer::handleMessage(MessagePtr m)
             }
         }
         break;
+        // V2 (2.4): une retouche manuelle va changer H_courbe.
+        // Le recalcul effectif se fait dans minimizeEntropy(), mais on
+        // peut envoyer un message immédiat pour rafraîchir l'UI.
+        // (Le calcul de H_courbe_commun se fera au prochain acceptUpdate.)
     default:
         break;
     }
@@ -178,6 +192,11 @@ void EntropyMinimizer::handleMessage(MessagePtr m)
 
 bool EntropyMinimizer::performAuditoryPreprocessing()
 {
+
+    // Sécurité pour le mode statique ou si le hook du plugin n'a pas été appelé.
+    // En mode DLL, le manager est normalement prêt dès le chargement du plugin.
+    EntropyEvaluatorManager::getInstance();
+
 #if CONFIG_ENABLE_XMGRACE
     for (int k=0; k < mNumberOfKeys; ++k) writeSpectrum(k,"before");
 #endif // CONFIG_ENABLE_XMGRACE
@@ -373,8 +392,6 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         Key& key = mKeys[k];
         key.setSpectrumCalculate(key.getSpectrum());
         key.setSpectrumCalculateSignature(spectrumCalculateSignatures[k]);
-        MessageHandler::send<MessageSpectrumCalculate>(
-            k, key.getSpectrumCalculate(), spectrumCalculateSignatures[k]);
         LogD("Key %d: spectrumcalculate calculé (signature=%s)",
             k, spectrumCalculateSignatures[k].c_str());
     }
@@ -393,13 +410,18 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         evalParams.mollifierScale = mParameters->getDoubleParameter("scale");
         evalParams.maxBassWidth = mParameters->getDoubleParameter("maxBassWidth");
 
+        // Synchronise les paramètres utilisés par le bouton Évaluer avec le
+        // moteur effectivement lancé.
+        EntropyEvaluatorManager::getInstance().setParameters(evalParams);
+
         std::vector<Key::SpectrumType> cachedSpectra;
         cachedSpectra.reserve(mNumberOfKeys);
         for (const auto& key : mKeys)
             cachedSpectra.push_back(key.getSpectrumCalculate());
 
-        if (!evaluator.prepare(evalParams, &cachedSpectra, &rawSpectra))
+        if (!evaluator.prepare(evalParams, &cachedSpectra, &rawSpectra)) {
             LogW("EntropyMinimizerV2: EntropyEvaluator::prepare a échoué");
+        }
         else
         {
             mMoteurSpectra = evaluator.getMoteurSpectra();
@@ -588,7 +610,9 @@ void EntropyMinimizer::setAllSpectralComponentsCommun()
         int pitchdiff = mPitch[k] - recorded_pitch;
         for (int m = 0; m < NumberOfBins; ++m)
         {
-            mAccumulatorCommun[m] += getElement(const_cast<SpectrumType&>(spectrum), m - pitchdiff);
+            const int src = m - pitchdiff;
+            if (src >= 0 && src < NumberOfBins)
+                mAccumulatorCommun[m] += spectrum[src];
         }
     }
 }
@@ -815,8 +839,27 @@ void EntropyMinimizer::minimizeEntropy ()
                 k, mPitch[k], mInitialPitch[k]);
     #endif
     // =========================================================
-     
     
+
+    // H_rec moteur est invariant pendant l'optimisation : on le calcule une
+    // seule fois avant la boucle. H_commun sera calculé à la fin.
+        {
+            std::vector<int> savePitch(mPitch);
+            for (int k = 0; k < mNumberOfKeys; ++k)
+                mPitch[k] = getRecordedPitchET440AsInt(k);
+            setAllSpectralComponents();
+            mH_rec_moteur = computeEntropy();
+            mPitch = savePitch;
+            setAllSpectralComponents();
+        }
+    LogI("H_rec_moteur = %f", mH_rec_moteur);
+
+
+    // V2 (2.4): envoyer l'état initial (H_rec, H_courbe = H_rec).
+    MessageHandler::send<MessageEntropyUpdate>(
+        mH_rec_moteur, mH_rec_moteur,
+        0.0, 0.0, false);
+
     // compute initial entropy
     double H = computeEntropy();
     LogI("STARTING WITH ENTROPY H=%lf.",H);
@@ -832,13 +875,14 @@ void EntropyMinimizer::minimizeEntropy ()
         H = Hnew;
         LogI("ENTROPY H=%lf.",H);
 
-        // V2 (2.4): mise à jour de H_courbe_commun (H_moteur est déjà H).
+        // H_commun est un indicateur de comparaison : il est différé à la fin
+        // de l'optimisation et ne participe jamais à l'acceptation des essais.
         mH_courbe_moteur = H;
-        if (!mCommunSpectra.empty())
-        {
-            setAllSpectralComponentsCommun();
-            mH_courbe_commun = computeEntropyCommun();
-        }
+
+        // Signale à l'UI que H_commun sera disponible au terme du calcul.
+        MessageHandler::send<MessageEntropyUpdate>(
+            mH_rec_moteur, mH_courbe_moteur,
+            0.0, 0.0, false);
 
 
         if (keynumber>=0) updateTuningcurve(keynumber);
@@ -960,27 +1004,6 @@ void EntropyMinimizer::minimizeEntropy ()
             setAllSpectralComponents();
 
 
-            // V2 (2.4): H_rec = entropie avec shift = 0 (spectres bruts).
-            // Attention : H_rec n'est PAS mPitch = 0 (qui correspondrait au
-            // tempérament égal plat). Il faut shift = 0, c'est-à-dire
-            // mPitch[k] = getRecordedPitchET440AsInt(k).
-            {
-                std::vector<int> savePitch(mPitch);
-                for (int k = 0; k < mNumberOfKeys; ++k)
-                    mPitch[k] = getRecordedPitchET440AsInt(k);
-                setAllSpectralComponents();
-                mH_rec_moteur = computeEntropy();
-                if (!mCommunSpectra.empty())
-                {
-                    setAllSpectralComponentsCommun();
-                    mH_rec_commun = computeEntropyCommun();
-                }
-                mPitch = savePitch;
-                setAllSpectralComponents();
-            }
-            LogI("H_rec_moteur = %f, H_rec_commun = %f", mH_rec_moteur, mH_rec_commun);
-
-
             double Hnew = computeEntropy();
             // If new entropy is lower accept the update, otherwise restore old situation
             if (Hnew < H)
@@ -994,6 +1017,33 @@ void EntropyMinimizer::minimizeEntropy ()
                 setAllSpectralComponents();
             }
         }
+    }
+
+    // H_commun est calculé une seule fois, après la fin de la boucle. Il
+    // utilise tous les bins, conformément au référentiel commun (sans les
+    // coupures propres à l'accumulateur moteur).
+    if (!mCommunSpectra.empty())
+    {
+        std::vector<int> savePitch(mPitch);
+        for (int k = 0; k < mNumberOfKeys; ++k)
+            mPitch[k] = getRecordedPitchET440AsInt(k);
+        setAllSpectralComponentsCommun();
+        mH_rec_commun = computeEntropyCommun();
+
+        mPitch = savePitch;
+        setAllSpectralComponentsCommun();
+        mH_courbe_commun = computeEntropyCommun();
+
+        MessageHandler::send<MessageEntropyUpdate>(
+            mH_rec_moteur, H,
+            mH_rec_commun, mH_courbe_commun, true);
+        LogI("H_commun final: H_rec=%f, H_courbe=%f",
+            mH_rec_commun, mH_courbe_commun);
+
+        // Le bouton Évaluer réutilisera exactement les spectres de cette
+        // optimisation au lieu de les recalculer depuis le Piano source.
+        EntropyEvaluatorManager::getInstance().setPreparedSpectra(
+            std::move(mMoteurSpectra), std::move(mCommunSpectra));
     }
 
     // ===== DIAGNOSTIC TEMPORAIRE : état après Monte-Carlo =====

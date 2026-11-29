@@ -45,6 +45,7 @@ void Key::clear()
     mSpectrum = SpectrumType(NumberOfBins, 0);
     mSpectrumCalculate.clear();                 // V2 (1.5)
     mSpectrumCalculateSignature.clear();        // V2 (1.5)
+    clearHighResPeaks();
     mPeaks.clear();
     mRecordedFrequency = 0;
     mMeasuredInharmonicity = 0;

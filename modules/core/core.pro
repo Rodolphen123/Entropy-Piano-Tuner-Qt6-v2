@@ -66,6 +66,8 @@ CORE_MESSAGE_SYSTEM_HEADERS = \
     messages/messagekeydatachanged.h \
     messages/messagestroboscope.h \
     messages/messagespectrumcalculate.h \
+    messages/messageevaluateentropy.h \
+    messages/messageentropyupdate.h
 
 
 CORE_MESSAGE_SYSTEM_SOURCES = \
@@ -85,6 +87,8 @@ CORE_MESSAGE_SYSTEM_SOURCES = \
     messages/messagetuningdeviation.cpp \
     messages/messagekeydatachanged.cpp \
     messages/messagestroboscope.cpp \
+    messages/messageentropyupdate.cpp \
+    messages/messageevaluateentropy.cpp
 
 #------------- Drawers --------------------
 

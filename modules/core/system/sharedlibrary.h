@@ -18,7 +18,7 @@ public:
 
     void close();
 
-    bool sym(const char *name, void **ptr);
+    bool sym(const char *name, void **ptr, bool logIfMissing = true);
 
     bool is_open() const {return mOpen;}
 

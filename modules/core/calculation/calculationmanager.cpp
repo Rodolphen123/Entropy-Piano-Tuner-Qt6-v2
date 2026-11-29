@@ -249,6 +249,17 @@ void CalculationManager::loadAlgorithms(const std::vector<std::string> &algorith
                     // to the CalculationManager
                     AlgorithmFactoryBase *factory = reinterpret_cast<AlgorithmFactoryBase*>(info->factoryFunc());
 
+                    // Optional plugin initialization hook. Calling it here,
+                    // after the library has loaded, avoids doing work from a
+                    // DLL static initializer (under the Windows loader lock).
+                    using PluginInitializeFunc = void (*)();
+                    PluginInitializeFunc initializePlugin = nullptr;
+                    if (lib->sym("initializePlugin",
+                                 reinterpret_cast<void**>(&initializePlugin), false))
+                    {
+                        initializePlugin();
+                    }
+
                     // store lib
                     this->registerFactory(factory->getDescription().getAlgorithmName(), factory);
                     mLoadedAlgorithmLibraries.push_back(lib);

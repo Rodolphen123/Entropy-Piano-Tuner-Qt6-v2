@@ -87,7 +87,8 @@ void Algorithm::updateTuningCurve(int keynumber, double frequency)
 {
     EptAssert (keynumber>=0 and keynumber<mNumberOfKeys,"Range of keynumber");
     mKeyboard[keynumber].setComputedFrequency(frequency);
-    MessageHandler::send<MessageChangeTuningCurve>(keynumber,frequency);
+    MessageHandler::send<MessageChangeTuningCurve>(
+        keynumber, frequency, MessageChangeTuningCurve::Origin::Algorithm);
 }
 
 
