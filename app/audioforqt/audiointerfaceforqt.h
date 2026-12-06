@@ -46,6 +46,9 @@ protected:
   QtPCMDevice mPCMDevice;
   QAudioFormat mFormat;
   QAudioDevice mDeviceInfo;
+
+private:
+    void propagateRawFormat(PCMDevice* device);
 };
 
 #endif // AUDIOINTERFACEFORQT_H

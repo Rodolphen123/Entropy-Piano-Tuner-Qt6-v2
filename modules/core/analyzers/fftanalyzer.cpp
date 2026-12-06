@@ -341,40 +341,59 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
     const Key::HighResPeaksMetadata& peaks)
 {
     Key::HighResInharmonicityEstimate estimate;
+
+    // 1. Vérification des métadonnées de base
     if (peaks.version != 1 || peaks.extractorVersion != 1
         || peaks.samplingRateHz <= 0.0 || peaks.fftSize <= 0
-        || peaks.analysisSamples <= 0 || peaks.candidates.empty())
+        || peaks.analysisSamples <= 0 || peaks.candidates.empty()) {
+        LogI("HighResB diag: ABANDON (metadata invalide ou candidates vide)");
         return estimate;
+    }
 
     const double binWidthHz = peaks.samplingRateHz / peaks.fftSize;
     std::map<int, std::vector<HighResObservation>> groups;
+    int rejectedSnr = 0;
+
+    // 2. Filtrage par SNR
     for (const auto& p : peaks.candidates)
     {
-        if (p.n <= 0 || p.frequencyHz <= 0.0 || p.snrLinear < HIGH_RES_MIN_SNR)
+        if (p.n <= 0 || p.frequencyHz <= 0.0 || p.snrLinear < HIGH_RES_MIN_SNR) {
+            rejectedSnr++;
             continue;
-        groups[p.n].push_back({p.n, p.frequencyHz, p.intensity, p.snrLinear, binWidthHz});
+        }
+        groups[p.n].push_back({ p.n, p.frequencyHz, p.intensity, p.snrLinear, binWidthHz });
     }
-    if (groups.size() < 3) return estimate;
+
+    LogI("HighResB diag: total=%d, rejetés SNR=%d, groupes (rangs distincts)=%d",
+        static_cast<int>(peaks.candidates.size()), rejectedSnr, static_cast<int>(groups.size()));
+
+    // 3. Vérification du nombre de rangs
+    if (groups.size() < 3) {
+        LogI("HighResB diag: ABANDON (moins de 3 rangs distincts)");
+        return estimate;
+    }
 
     auto strongest = [](const std::vector<HighResObservation>& group) {
         return *std::max_element(group.begin(), group.end(),
             [](const HighResObservation& a, const HighResObservation& b) {
                 return a.snrLinear < b.snrLinear;
             });
-    };
-    auto closestToModel = [](const std::vector<HighResObservation>& group,
-                              double alpha, double beta) {
-        return *std::min_element(group.begin(), group.end(),
-            [alpha, beta](const HighResObservation& a, const HighResObservation& b) {
-                const double da = std::abs(residualCents(a.frequencyHz,
-                    modelFrequency(alpha, beta, a.n)));
-                const double db = std::abs(residualCents(b.frequencyHz,
-                    modelFrequency(alpha, beta, b.n)));
-                if (da == db) return a.snrLinear > b.snrLinear;
-                return da < db;
-            });
-    };
+        };
 
+    auto closestToModel = [](const std::vector<HighResObservation>& group,
+        double alpha, double beta) {
+            return *std::min_element(group.begin(), group.end(),
+                [alpha, beta](const HighResObservation& a, const HighResObservation& b) {
+                    const double da = std::abs(residualCents(a.frequencyHz,
+                        modelFrequency(alpha, beta, a.n)));
+                    const double db = std::abs(residualCents(b.frequencyHz,
+                        modelFrequency(alpha, beta, b.n)));
+                    if (da == db) return a.snrLinear > b.snrLinear;
+                    return da < db;
+                });
+        };
+
+    // 4. Première passe : rangs <= 6
     std::vector<HighResObservation> selected;
     for (const auto& group : groups)
         if (group.first <= 6) selected.push_back(strongest(group.second));
@@ -382,7 +401,10 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
     HighResFit lowFit;
     std::vector<HighResObservation> lowInliers;
     const bool lowFitValid = fitRobust(selected, lowFit, lowInliers);
+    LogI("HighResB diag: passe 1 (rangs<=6) -> %d pics, fitRobust=%s, inliers=%d",
+        static_cast<int>(selected.size()), lowFitValid ? "OK" : "ECHEC", static_cast<int>(lowInliers.size()));
 
+    // 5. Deuxième passe : rangs > 6
     for (const auto& group : groups)
     {
         if (group.first <= 6) continue;
@@ -393,22 +415,34 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
     std::sort(selected.begin(), selected.end(),
         [](const HighResObservation& a, const HighResObservation& b) { return a.n < b.n; });
 
+    // 6. Premier fit global
     HighResFit fit;
     std::vector<HighResObservation> inliers;
-    if (!fitRobust(selected, fit, inliers)) return estimate;
+    if (!fitRobust(selected, fit, inliers)) {
+        LogI("HighResB diag: ABANDON (fitRobust global a échoué sur %d pics)", static_cast<int>(selected.size()));
+        return estimate;
+    }
+    LogI("HighResB diag: fit global 1 -> inliers=%d", static_cast<int>(inliers.size()));
 
-    // Second selection pass: re-center the high-rank candidate choice on the
-    // first joint fit, then redo the robust and weighted regressions.
+    // 7. Re-sélection et deuxième fit (re-centrage)
     selected.clear();
     for (const auto& group : groups)
         selected.push_back(closestToModel(group.second, fit.alpha, fit.beta));
     std::sort(selected.begin(), selected.end(),
         [](const HighResObservation& a, const HighResObservation& b) { return a.n < b.n; });
-    if (!fitRobust(selected, fit, inliers)) return estimate;
 
+    if (!fitRobust(selected, fit, inliers)) {
+        LogI("HighResB diag: ABANDON (fitRobust final a échoué sur %d pics)", static_cast<int>(selected.size()));
+        return estimate;
+    }
+    LogI("HighResB diag: fit global 2 (final) -> inliers=%d", static_cast<int>(inliers.size()));
+
+    // 8. Remplissage de l'estimation
     estimate.validPartials = static_cast<int>(inliers.size());
-    estimate.minPartial = inliers.front().n;
-    estimate.maxPartial = inliers.back().n;
+    if (!inliers.empty()) {
+        estimate.minPartial = inliers.front().n;
+        estimate.maxPartial = inliers.back().n;
+    }
     estimate.B = fit.beta / fit.alpha;
     const double f1Squared = fit.alpha + fit.beta;
     if (f1Squared > 0.0) estimate.f1Hz = std::sqrt(f1Squared);
@@ -421,15 +455,23 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
         + 2.0 * dBdAlpha * dBdBeta * fit.covAlphaBeta;
     estimate.standardErrorB = varianceB > 0.0 ? std::sqrt(varianceB) : 0.0;
 
+    // 9. Vérification des conditions d'identifiabilité
     const int rankSpan = estimate.maxPartial * estimate.maxPartial
         - estimate.minPartial * estimate.minPartial;
     const bool physical = estimate.B >= 1e-6 && estimate.B <= 0.05
         && estimate.f1Hz > 0.0;
+
+    LogI("HighResB diag: FINAL -> B=%.2e f1=%.1f, validPartials=%d (min 4), maxPartial=%d (min 6), rankSpan=%d (min 30), physical=%s",
+        estimate.B, estimate.f1Hz, estimate.validPartials, estimate.maxPartial, rankSpan, physical ? "OK" : "ECHEC");
+
     estimate.identifiable = physical && estimate.validPartials >= 4
         && estimate.maxPartial >= 6 && rankSpan >= 30;
 
-    // Stratified validation: fit the lower half of the retained ranks and
-    // report its prediction error on the upper half when each side is usable.
+    if (!estimate.identifiable) {
+        LogI("HighResB diag: => REJETÉ (identifiable=0)");
+    }
+
+    // 10. Validation croisée (inchangée)
     if (inliers.size() >= 5)
     {
         const size_t trainCount = std::max<size_t>(3, inliers.size() / 2);
@@ -453,21 +495,40 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
         }
     }
 
-    if (estimate.identifiable)
-    {
-        const double countFactor = std::min(1.0,
-            std::max(0.0, (estimate.validPartials - 3.0) / 4.0));
-        const double spanFactor = std::min(1.0, rankSpan / 100.0);
-        const double residualFactor = std::exp(-0.5 * std::pow(
-            estimate.weightedRmsCents / HIGH_RES_OUTLIER_CENTS, 2.0));
-        const double uncertaintyRatio = estimate.B > 0.0
-            ? estimate.standardErrorB / estimate.B : std::numeric_limits<double>::infinity();
-        const double uncertaintyFactor = std::isfinite(uncertaintyRatio)
-            ? 1.0 / (1.0 + uncertaintyRatio) : 0.0;
-        estimate.confidence = countFactor * spanFactor * residualFactor * uncertaintyFactor;
+    // --- Calcul du score de confiance C (CDC 1.9.5) ---
+    double cK = 0.0, cSpan = 0.0, cRms = 0.0, cSe = 0.0;
+
+    if (estimate.identifiable) {
+        // 1. Confiance sur le nombre de partiels (K >= 4, idéal >= 6)
+        cK = std::min(1.0, estimate.validPartials / 6.0);
+
+        // 2. Confiance sur l'étendue des rangs (idéal >= 50)
+        cSpan = std::min(1.0, rankSpan / 50.0);
+
+        // 3. Confiance sur le résidu RMS (idéal < 5 cents, pénalité au-delà)
+        cRms = std::max(0.0, 1.0 - (estimate.weightedRmsCents / 10.0));
+
+        // 4. Confiance sur l'erreur relative de B (SE(B)/B)
+        if (estimate.B > 0.0) {
+            const double relErr = estimate.standardErrorB / estimate.B;
+            cSe = std::max(0.0, 1.0 - (relErr * 2.0)); // pénalise si l'erreur > 50%
+        }
+
+        // Score combiné (moyenne géométrique pour pénaliser si un critère est très bas)
+        estimate.confidence = std::pow(cK * cSpan * cRms * cSe, 0.25);
     }
+    else {
+        estimate.confidence = 0.0;
+    }
+
+    LogI("HighResB diag: confidence=%.3f (cK=%.2f, cSpan=%.2f, cRms=%.2f, cSe=%.2f)",
+        estimate.confidence, cK, cSpan, cRms, cSe);
+
+    return estimate; // <-- C'est ici que la fonction se termine normalement
+
     return estimate;
 }
+
 
 //-----------------------------------------------------------------------------
 //		     Main worker function running in an independent thread

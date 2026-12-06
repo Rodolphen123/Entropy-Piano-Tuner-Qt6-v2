@@ -30,6 +30,7 @@
 #include "core/piano/piano.h"
 
 class QwtPlotCurve;
+class QwtPlotMarker;   // V2 (2.1): ligne verticale de rupture
 class QwtPlotZoomer;
 class PlotToolButton;
 
@@ -62,6 +63,7 @@ private:
     CentralPlotFrame *mPlot;
     std::array<QwtPlotCurve *, CURVE_COUNT> mCurves;
     std::array<PlotToolButton *, CURVE_COUNT> mPlotToolButtons;
+    QwtPlotMarker* mBassBridgeMarker = nullptr;   // V2 (2.1): break key index line
 
     const Piano &mPiano;
     const Keyboard &mKeyboard;

@@ -1,4 +1,5 @@
 #include "audiointerfaceforqt.h"
+#include "core/audio/recorder/audiorecorder.h"
 
 #include <QMediaDevices>
 #include <QSettings>
@@ -30,50 +31,102 @@ void AudioInterfaceForQt::reinitialize(int samplingRate, int channelCount,
   mFormat.setSampleRate(samplingRate);
   mFormat.setChannelCount(channelCount);
 
+  LogI("Audio reinitialize: requested rate=%d ch=%d, device='%s'",
+      samplingRate, channelCount, deviceInfo.description().toStdString().c_str());
+
+  // Règle 3 : la clé audio/input/sampleformat vaut "auto" par défaut.
+   // "int16" restaire strictement le comportement legacy.
+  QSettings s;
+  const QString fmt = s.value(mSettingsPrefix + "sampleformat", "auto").toString();
+  auto supported = [&](QAudioFormat::SampleFormat f) {
+      QAudioFormat probe = mFormat;
+      probe.setSampleFormat(f);
+      return deviceInfo.isFormatSupported(probe);
+      };
+  QAudioFormat::SampleFormat wanted = QAudioFormat::Int16;
+  if (fmt == "float")      wanted = QAudioFormat::Float;
+  else if (fmt == "int32") wanted = QAudioFormat::Int32;
+  else if (fmt == "auto") {
+      wanted = supported(QAudioFormat::Float) ? QAudioFormat::Float
+          : supported(QAudioFormat::Int32) ? QAudioFormat::Int32
+          : QAudioFormat::Int16;
+  }
+  mFormat.setSampleFormat(wanted);
+
+  LogI("Audio format chosen (before isFormatSupported): rate=%d ch=%d fmt=%d",
+      mFormat.sampleRate(), mFormat.channelCount(), int(mFormat.sampleFormat()));
+
   // only necessary if default settings
   if (!deviceInfo.isFormatSupported(mFormat)) {
-    LogW("Raw audio format not supported by backend, trying to proceed anyway "
-         "or use preferred.");
-    // mFormat = deviceInfo.nearestFormat(mFormat); // Not available in Qt 6
-    // In Qt 6 we can try to use preferred format if specific one fails, but
-    // usually Int16 PCM is supported.
+      LogW("Raw audio format not supported by backend, trying to proceed anyway "
+          "or use preferred.");
 
-    if (!deviceInfo.isFormatSupported(mFormat)) {
-      // Try preferred format as fallback
+      // V2 (audio 24/32 bits): on accepte Float, Int32 et Int16.
+      // UInt8 et autres formats non supportés sont rejetés.
+      auto isAcceptedFormat = [](QAudioFormat::SampleFormat f) {
+          return f == QAudioFormat::Float
+              || f == QAudioFormat::Int32
+              || f == QAudioFormat::Int16;
+          };
+
+      // 1) Essayer le format préféré du device s'il est accepté.
       QAudioFormat preferred = deviceInfo.preferredFormat();
-      if (preferred.isValid()) {
-        LogW("Using preferred format: rate=%d, channels=%d, format=%d",
-             preferred.sampleRate(), preferred.channelCount(),
-             preferred.sampleFormat());
-        // We only accept if it matches our critical requirements (Int16)
-        if (preferred.sampleFormat() == QAudioFormat::Int16) {
+      if (preferred.isValid() && isAcceptedFormat(preferred.sampleFormat())) {
+          LogW("Using preferred format: rate=%d, channels=%d, format=%d",
+              preferred.sampleRate(), preferred.channelCount(),
+              preferred.sampleFormat());
           mFormat = preferred;
-        }
       }
-    }
+      else {
+          // 2) Repli explicite : Float, puis Int32, puis Int16.
+          for (auto f : { QAudioFormat::Float, QAudioFormat::Int32, QAudioFormat::Int16 }) {
+              QAudioFormat probe = mFormat;
+              probe.setSampleFormat(f);
+              if (deviceInfo.isFormatSupported(probe)) {
+                  LogW("Fallback format accepted: rate=%d, channels=%d, format=%d",
+                      probe.sampleRate(), probe.channelCount(), f);
+                  mFormat = probe;
+                  break;
+              }
+          }
+      }
 
-    if (mFormat.sampleFormat() != QAudioFormat::Int16) {
-      LogW("Sample format not supported (requires Int16)");
-      // return; // Try to proceed, QAudioSink might convert
-    }
+      if (!isAcceptedFormat(mFormat.sampleFormat())) {
+          LogW("Sample format not supported (requires Float, Int32 or Int16). "
+              "QAudioSource may convert.");
+      }
   }
 
   QAudio::Error err = createDevice(mFormat, deviceInfo, bufferSizeMS);
   if (err != QAudio::NoError) {
-    LogE("Error creating audio device with error %d", err);
-    return;
+      LogE("Error creating audio device with error %d", err);
+      return;
   }
 
   LogI("Initialized audio using device: %s", getDeviceName().c_str());
 
-  QSettings s;
+  LogI("reinitialize: getDevice() = %p", (void*)getDevice());
+
+
+  // V2 (audio 24/32 bits): si le device est déjà posé, propager le format.
+ // Sinon, ce sera fait à l'appel de setDevice() par le core.
+  propagateRawFormat(getDevice());
+
+  // V2: log du format effectif retenu (pour diagnostic)
+  LogI("Audio input format: rate=%d ch=%d fmt=%d", mFormat.sampleRate(),
+      mFormat.channelCount(), int(mFormat.sampleFormat()));
+
   s.setValue(mSettingsPrefix + "samplerate",
-             QVariant::fromValue(mFormat.sampleRate()));
+      QVariant::fromValue(mFormat.sampleRate()));
   s.setValue(mSettingsPrefix + "channels",
-             QVariant::fromValue(mFormat.channelCount()));
+      QVariant::fromValue(mFormat.channelCount()));
   s.setValue(mSettingsPrefix + "devicename",
-             QVariant::fromValue(mDeviceInfo.description()));
+      QVariant::fromValue(mDeviceInfo.description()));
   s.setValue(mSettingsPrefix + "buffersize", QVariant::fromValue(bufferSizeMS));
+  // V2: format effectif retenu, pour le journal et le diagnostic.
+  s.setValue(mSettingsPrefix + "sampleformat_resolved",
+      QVariant::fromValue(int(mFormat.sampleFormat())));
+
 }
 
 void AudioInterfaceForQt::init() {
@@ -147,6 +200,10 @@ PCMDevice *AudioInterfaceForQt::getDevice() const {
 
 void AudioInterfaceForQt::setDevice(PCMDevice *device) {
   mPCMDevice.setDevice(device);
+  // V2 (audio 24/32 bits): le device vient d'être posé, on peut enfin
+  // propager le format au recorder. C'est ici que ça doit se faire,
+  // pas dans reinitialize(), car à ce moment-là le device est null.
+  propagateRawFormat(device);
 }
 
 int AudioInterfaceForQt::getBufferSizeMS() const {
@@ -155,4 +212,22 @@ int AudioInterfaceForQt::getBufferSizeMS() const {
       .value(mSettingsPrefix + "buffersize",
              QVariant::fromValue(DEFAULT_BUFFER_SIZE_MS))
       .toInt();
+}
+
+void AudioInterfaceForQt::propagateRawFormat(PCMDevice* device) {
+    if (mMode != AudioMode::Input) return;   // <-- rejet des output
+    if (auto* rec = dynamic_cast<AudioRecorder*>(device)) {
+        AudioRecorder::RawFormat raw =
+            mFormat.sampleFormat() == QAudioFormat::Float
+            ? AudioRecorder::RawFormat::Float
+            : mFormat.sampleFormat() == QAudioFormat::Int32
+            ? AudioRecorder::RawFormat::Int32
+            : AudioRecorder::RawFormat::Int16;
+        rec->setRawFormat(raw);
+        LogI("Raw format propagated to recorder: %d (fmt=%d)",
+            int(raw), int(mFormat.sampleFormat()));
+    }
+    else if (device != nullptr) {
+        LogW("getDevice() n'est pas un AudioRecorder : setRawFormat ignoré");
+    }
 }

@@ -61,6 +61,12 @@ public:
     Stroboscope *getStroboscope() {return &mStroboscope;}
     void setStandby (bool flag) { mStandby = flag; }
     void setWaitingFlag (bool flag) { mWaiting = flag; }
+
+    enum class RawFormat { Int16, Int32, Float };
+    void setRawFormat(RawFormat f) { mRawFormat = f; }
+    RawFormat getRawFormat() const { return mRawFormat; }
+
+
 private:
 
     virtual int64_t read(char *, int64_t) override final {return 0;}
@@ -69,7 +75,7 @@ private:
 
     void setMuted(bool muted);              // Mute the input device
 
-
+    RawFormat mRawFormat = RawFormat::Int16;   // défaut = legacy (règle 3)
 
 
 

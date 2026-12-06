@@ -83,7 +83,7 @@ OptionsDialog::OptionsDialog(MainWindow *mainWindow)
     int startupId = std::max<int>(0, SettingsForQt::getSingleton().getLastVisitedOptionsPage());
     group->button(startupId)->setChecked(true);
     onCurrentSelectionChanged(startupId);
-    QObject::connect(group, SIGNAL(buttonClicked(int)), this, SLOT(onCurrentSelectionChanged(int)));
+    QObject::connect(group, &QButtonGroup::idClicked, this, &OptionsDialog::onCurrentSelectionChanged);
 
     setMinimumSize(900, 600);
     resize(mMainWindow->centralWidget()->size());

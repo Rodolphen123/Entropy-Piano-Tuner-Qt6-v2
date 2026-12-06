@@ -24,6 +24,7 @@
 
 #include "recordingqualitybar.h"
 #include "recordingstatusgraphicsview.h"
+#include "highresdiagnosticlabel.h"
 
 SignalAnalyzerGroupBox::SignalAnalyzerGroupBox(QWidget *parent)
     : DisplaySizeDependingGroupBox(parent, new QHBoxLayout,
@@ -72,6 +73,12 @@ SignalAnalyzerGroupBox::SignalAnalyzerGroupBox(QWidget *parent)
   frequencyLayout->addWidget(hzLabel);
   hzLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
   hzLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+
+  labelsLayout->addSpacing(4);
+
+  HighResDiagnosticLabel* highResLabel = new HighResDiagnosticLabel(this);
+  labelsLayout->addWidget(highResLabel);
+
 
   labelsLayout->addStretch();
 

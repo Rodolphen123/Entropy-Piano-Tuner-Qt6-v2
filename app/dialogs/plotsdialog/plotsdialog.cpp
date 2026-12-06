@@ -41,6 +41,7 @@
 #include <qwt_plot_picker.h>
 #include <qwt_plot_zoomer.h>
 #include <qwt_symbol.h>
+#include <qwt_text.h>
 
 PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
     : QDialog(parent, Qt::Window), mPiano(piano),
@@ -156,6 +157,21 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
   marker->setYValue(0);
   marker->attach(plot);
   marker->setZ(-100);
+
+  // V2 (2.1): vertical line indicating the break key index (boundary between
+  // wound bass strings [0 .. numberOfBassKeys-1] and plain strings
+  // [numberOfBassKeys .. N-1]). QwtPlot takes ownership via attach(plot).
+  const int bassKeys = mKeyboard.getNumberOfBassKeys();
+  if (bassKeys > 0 && bassKeys < mKeyboard.getNumberOfKeys()) {
+      mBassBridgeMarker = new QwtPlotMarker;
+      mBassBridgeMarker->setLinePen(QPen(Qt::darkMagenta, 1.5, Qt::DashLine));
+      mBassBridgeMarker->setLineStyle(QwtPlotMarker::VLine);
+      mBassBridgeMarker->setXValue(bassKeys + getKeyOffset());
+      mBassBridgeMarker->setLabel(QwtText(tr("Bass break")));
+      mBassBridgeMarker->setLabelAlignment(Qt::AlignRight | Qt::AlignTop);
+      mBassBridgeMarker->attach(plot);
+      mBassBridgeMarker->setZ(-100);
+  }
 
   plotLayout->addWidget(plot);
 

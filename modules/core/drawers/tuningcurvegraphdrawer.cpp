@@ -51,6 +51,8 @@ const PenType TuningCurveGraphDrawer::ftmarkers  = GraphicsViewAdapter::PEN_MEDI
 const PenType TuningCurveGraphDrawer::opmarkers  = GraphicsViewAdapter::PEN_MEDIUM_MAGENTA;
 const FillType TuningCurveGraphDrawer::allowdAreaFill = GraphicsViewAdapter::FILL_LIGHT_GREEN;
 
+const PenType TuningCurveGraphDrawer::breakline = GraphicsViewAdapter::PEN_THIN_MAGENTA;
+
 ///////////////////////////////////////////////////////////////////////////////
 /// \brief Constant, defining the visible range above and below the equal
 /// temperament level in cents.
@@ -223,6 +225,15 @@ void TuningCurveGraphDrawer::drawGrid ()
         const double dx = 1.0 / mNumberOfKeys;
         for (int i = 0; i <= mNumberOfKeys; i++)
             mGraphics->drawLine(i*dx, 0,i*dx, 1, gridcolor)->setItemRole(ROLE_GRID);
+    }
+
+    // V2 (2.1): vertical line indicating the break key index (bass bridge).
+    if (mPiano) {
+        const int breakKeyIndex = mPiano->getKeyboard().getNumberOfBassKeys();
+        if (breakKeyIndex > 0 && breakKeyIndex < mNumberOfKeys) {
+            const double x = static_cast<double>(breakKeyIndex) / mNumberOfKeys;
+            mGraphics->drawLine(x, 0, x, 1, breakline)->setItemRole(ROLE_BREAK_LINE);
+        }
     }
 
     // Draw green background in tuning mode

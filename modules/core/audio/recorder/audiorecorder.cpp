@@ -8,6 +8,8 @@
 #include "../../math/mathtools.h"
 #include "../../system/log.h"
 
+#include <cstdint>
+
 //-----------------------------------------------------------------------------
 //                            Various constants
 //-----------------------------------------------------------------------------
@@ -68,24 +70,42 @@ void AudioRecorder::open(AudioInterface *audioInterface) {
     mCounterThreshold =   getSampleRate() * UPDATE_IN_MILLISECONDS / 1000;
 }
 
-int64_t AudioRecorder::write(const char *data, int64_t max_bytes) {
-    // convert data from DataType to PCMDataType
-    PacketType packet(max_bytes / sizeof(DataType));
-    const DataType *d = reinterpret_cast<const DataType *>(data);
-    PCMDataType *p = packet.data();
-    const PCMDataType *const pend = packet.data() + packet.size();
-
-    while (p != pend) {
-        *p = *d;
-        *p /= std::numeric_limits<DataType>::max();
-        ++p;
-        ++d;
+int64_t AudioRecorder::write(const char* data, int64_t max_bytes) {
+    PacketType packet;
+    int64_t consumed = 0;
+    switch (mRawFormat) {
+    case RawFormat::Int16: {
+        // Chemin legacy, conservé bit à bit (division par 32767).
+        const int64_t n = max_bytes / 2;
+        packet.resize(n);
+        const int16_t* d = reinterpret_cast<const int16_t*>(data);
+        for (int64_t i = 0; i < n; ++i) packet[i] = double(d[i]) / 32767.0;
+        consumed = n * 2;
+        break;
     }
-
+    case RawFormat::Int32: {
+        const int64_t n = max_bytes / 4;
+        packet.resize(n);
+        const int32_t* d = reinterpret_cast<const int32_t*>(data);
+        for (int64_t i = 0; i < n; ++i)
+            packet[i] = double(d[i]) / 2147483648.0;   // [-1, 1]
+        consumed = n * 4;
+        break;
+    }
+    case RawFormat::Float: {
+        // Format natif du mixage partagé WASAPI : aucune conversion côté OS.
+        const int64_t n = max_bytes / 4;
+        packet.resize(n);
+        const float* d = reinterpret_cast<const float*>(data);
+        for (int64_t i = 0; i < n; ++i) packet[i] = double(d[i]);
+        consumed = n * 4;
+        break;
+    }
+    }
     pushRawData(packet);
-
-    return packet.size() * sizeof(DataType);
+    return consumed;
 }
+
 
 //---------------------------------------------l--------------------------------
 //                        Reset input level control

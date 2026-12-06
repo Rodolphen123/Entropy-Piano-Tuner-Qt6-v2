@@ -67,6 +67,7 @@ private:
         ROLE_COMPUTED_FREQUENCY = 0x08,     ///< Marker indicating computed frequency
         ROLE_TUNED_FREQUENCY    = 0x10,     ///< Marker indicating tuned frequency
         ROLE_OVERPULL           = 0x20,     ///< Marker indicating overpull
+        ROLE_BREAK_LINE = 0x40,     ///< V2 (2.1): break key index vertical line
 
         ROLE_GLOBAL = ROLE_GRID,            ///< Union of all global markers
         ROLE_KEY_INDIVIDUAL = ROLE_INHARMONICITY | ROLE_RECORDED_FREQUENCY |
@@ -100,6 +101,7 @@ private:
     static const PenType ftmarkers;         ///< Pen type for tuned frequency markers
     static const PenType opmarkers;         ///< Pen type for tuned frequency markers
     static const FillType allowdAreaFill;   ///< Filling for the allowed tuning area
+    static const PenType breakline;         ///< V2 (2.1): pen for break key index line
 
     const Piano *mPiano;                    ///< Pointer to the actual piano
     double      mConcertPitch;              ///< Chosen concert pitch in Hz

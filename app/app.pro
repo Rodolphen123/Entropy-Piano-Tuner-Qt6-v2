@@ -277,6 +277,7 @@ HEADERS  += \
     mainwindow/recordingstatusgraphicsview.h \
     mainwindow/volumecontrolgroupbox.h \
     mainwindow/volumecontrollevel.h \
+    mainwindow/highresdiagnosticlabel.h \
     options/audio/optionspageaudio.h \
     options/audio/optionspageaudiomidipage.h \
     options/audio/optionspageaudioinputoutputpage.h \
@@ -347,6 +348,7 @@ SOURCES +=  \
     mainwindow/tuningindicatorgroupbox.cpp \
     mainwindow/volumecontrolgroupbox.cpp \
     mainwindow/volumecontrollevel.cpp \
+    mainwindow/highresdiagnosticlabel.cpp \
     options/audio/optionspageaudio.cpp \
     options/audio/optionspageaudiomidipage.cpp \
     options/audio/optionspageaudioinputoutputpage.cpp \
