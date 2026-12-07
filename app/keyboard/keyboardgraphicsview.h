@@ -25,6 +25,9 @@
 #include <QGraphicsRectItem>
 #include <QGraphicsPixmapItem>
 
+#include <QMap>
+#include <QStringList>
+
 #include "prerequisites.h"
 
 #include "core/piano/keyboard.h"
@@ -167,6 +170,17 @@ public:
 
     QRectF getVisibleContentsRect() const;
 
+    // 1.11
+    struct KeyOverlay {
+        QColor borderColor;
+        bool showAlertBadge = false;
+        QString extraToolTip;
+    };
+
+    void setKeyOverlays(const QString& layerId, const QMap<int, KeyOverlay>& overlays);
+    void clearKeyOverlays(const QString& layerId);
+
+
 protected:
     virtual QSize sizeHint() const override final {return QSize(0, 200);}
     virtual QSize minimumSizeHint() const override final {return QSize(0, 100);}
@@ -302,6 +316,12 @@ private:
     ///////////////////////////////////////////////////////////////////////////////
     void fitAllInView();
 
+    /// 1.11
+    void applyOverlaysToKey(int keyIndex);
+    void applyAllOverlays();
+
+
+
     ///////////////////////////////////////////////////////////////////////////////
     /// \brief Function to get the key index at the given position.
     /// \param pos : The position to search for a key
@@ -376,6 +396,11 @@ private:
 
     /// List of other graphic views that are scaled along this keyboard view.
     QList<AutoScaledToKeyboardGraphicsView*> mAutoScaledGraphicsViews;
+
+    // 1.11
+    QMap<QString, QMap<int, KeyOverlay>> mOverlayLayers;
+    QStringList mBaseToolTips;
+
 };
 
 #endif // KEYBOARDGRAPHICSVIEW_H

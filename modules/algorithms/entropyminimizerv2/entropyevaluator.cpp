@@ -9,6 +9,26 @@
  * option) any later version.
  *****************************************************************************/
 
+ //=============================================================================
+ //                          Entropy evaluator (V2 2.4)
+ //=============================================================================
+ // Copyright 2026 Rodolphe Nesti
+ // Based on Entropy Piano Tuner (Copyright 2016 Haye Hinrichsen, Christoph Wick)
+ // Created: 2026-11-28
+ // 
+ // Évalue H_rec, H_courbe et ΔH dans deux référentiels :
+ //   - H_moteur : chaîne de prétraitement complète de v2.
+ //   - H_commun : chaîne figée (normalize → SPLA → renormalize → mollifier
+ //                à scale=1, sans cap), indépendante du moteur et du modèle
+ //                d'inharmonicité.
+ //
+ // Peut être utilisé pendant le calcul (par EntropyMinimizer) ou hors calcul
+ // (par CalculationProgressGroup), pour répondre au bouton « Évaluer » et aux
+ // retouches manuelles (MSG_CHANGE_TUNING_CURVE).
+ //
+ // La classe garde en mémoire les spectres prétraités des deux référentiels,
+ // pour répondre en < 1 ms.
+
 #include "entropyevaluator.h"
 
 #include <algorithm>

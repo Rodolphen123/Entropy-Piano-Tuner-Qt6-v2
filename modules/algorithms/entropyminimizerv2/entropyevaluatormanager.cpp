@@ -9,6 +9,13 @@
  * option) any later version.
  *****************************************************************************/
 
+ //=============================================================================
+ //                       Message : Entropy evaluator manager (V2 2.4)
+ //=============================================================================
+ // Copyright 2026 Rodolphe Nesti
+ // Based on Entropy Piano Tuner (Copyright 2016 Haye Hinrichsen, Christoph Wick)
+ // Created: 2026-11-28
+
 
 #include "entropyevaluatormanager.h"
 #include "core/piano/pianomanager.h"

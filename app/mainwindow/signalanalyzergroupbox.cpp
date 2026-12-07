@@ -26,6 +26,7 @@
 #include "recordingstatusgraphicsview.h"
 #include "highresdiagnosticlabel.h"
 
+
 SignalAnalyzerGroupBox::SignalAnalyzerGroupBox(QWidget *parent)
     : DisplaySizeDependingGroupBox(parent, new QHBoxLayout,
                                    toFlag(MODE_IDLE) | toFlag(MODE_RECORDING) |

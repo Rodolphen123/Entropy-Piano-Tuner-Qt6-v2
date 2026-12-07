@@ -28,16 +28,24 @@
 
 #include "volumecontrollevel.h"
 
+#include "takecheckerwidget.h"
+
 class VolumeControlGroupBox : public DisplaySizeDependingGroupBox
 {
     Q_OBJECT
 public:
     VolumeControlGroupBox(QWidget *parent);
 
+    //1.11
+    TakeCheckerWidget* getTakeCheckerWidget() const { return mTakeCheckerWidget; }
+
 private:
     VolumeControlLevel *mVolumeControlLevel = nullptr;
     QHBoxLayout *mLinesLayout = nullptr;
     QHBoxLayout *mTextLayout = nullptr;
+
+    //1.11
+    TakeCheckerWidget* mTakeCheckerWidget = nullptr;
 
 signals:
     void refreshInputLevels();

@@ -114,6 +114,16 @@ MainWindow::MainWindow(QWidget *parent)
   qobject_cast<QBoxLayout *>(ui->centralWidget->layout())
       ->addWidget(mKeyboardGraphicsView);
 
+  //1.11
+  if (mVolumeControlGroup->getTakeCheckerWidget()) {
+      mVolumeControlGroup->getTakeCheckerWidget()->setKeyboardView(mKeyboardGraphicsView);
+      QObject::connect(this, SIGNAL(modeChanged(OperationMode)),
+          mVolumeControlGroup->getTakeCheckerWidget(),
+          SLOT(onModeChanged(OperationMode)));
+  }
+
+
+
   // Tool bars
   int iconSize = ui->modeToolBar->fontMetrics().height();
   QSize modeIconSize = QSize(iconSize, iconSize) * 2;
@@ -357,6 +367,16 @@ void MainWindow::init(Core *core) {
            << QGuiApplication::primaryScreen()->physicalSize();
 
   mCore->getProjectManager()->setCallback(this);
+
+  //1.11
+  if (mVolumeControlGroup->getTakeCheckerWidget()) {
+      mVolumeControlGroup->getTakeCheckerWidget()->setPiano(
+          &mCore->getPianoManager()->getPiano());
+  }
+
+
+
+
 
   // hide some elements
   if (DisplaySizeDefines::getSingleton()->getGraphDisplayMode() ==

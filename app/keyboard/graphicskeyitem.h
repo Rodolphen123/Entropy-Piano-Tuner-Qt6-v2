@@ -47,11 +47,18 @@ public:
     virtual void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget = 0) override;
     void setFont(const QFont &font) {mFont = font;}
 
+    void setOverlayVisual(const QColor& borderColor, bool showBadge);
+    void clearOverlayVisual();
+
+
 private:
     const KeyColor mKeyColor;
     const QString mText;
     const QColor  mTextColor;
     QFont mFont;
+    QColor mOverlayBorderColor;
+    bool mShowAlertBadge = false;
+
 };
 
 #endif // GRAPHICSKEYITEM_H

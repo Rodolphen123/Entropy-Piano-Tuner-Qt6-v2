@@ -1,6 +1,6 @@
 # Sous-CDC 1.11 — Contrôle visuel de la prise et API d'overlay générique (Onglet Enregistrement)
 
-*Version 2.3 — 06/12/2026 (version définitive verrouillée pour implémentation)*
+*Version 2.4 — 07/12/2026 (version définitive validée sur données réelles)*
 
 **Principe directeur : aider au protocole, sans altérer les données.** Ce contrôle est une aide visuelle pour l'accordeur. Il ne modifie aucun calcul, ne change pas le `.ept` et reste strictement confiné à la couche interface (`app/`).
 
@@ -8,7 +8,7 @@
 
 ## 1. Objectif, périmètre et indépendance
 
-- **But :** Permettre à l'accordeur, en fin de passe d'enregistrement, d'identifier d'un seul coup d'œil les touches présentant une anomalie de mesure (signal faible, B aberrant par rapport aux voisines, ou fit `HighResB` rejeté/incohérent) afin de les rescanner ciblément.
+- **But :** Permettre à l'accordeur, en fin de passe d'enregistrement, d'identifier d'un seul coup d'œil les touches présentant une anomalie de mesure (signal faible, B aberrant par rapport aux voisines, ou fit `HighResB` incohérent) afin de les rescanner ciblément.
 - **Périmètre :** Strictement limité à la couche interface (`app/`). Aucune modification du format `.ept`, aucun impact sur `core` ou les modules d'algorithmes.
 - **Indépendance :** Le Sous-CDC 1.11 est **100 % implémentable indépendamment** du Sous-CDC 1.9 ter (`HighResDiagnosticLabel`) : il utilise son propre widget contrôleur autonome, et fournit l'API générique d'overlay sur `KeyboardGraphicsView` qui servira également au Sous-CDC 1.9 bis.
 
@@ -21,7 +21,7 @@
 - `SignalAnalyzerGroupBox` reste un conteneur passif sans héritage de `MessageListener`.
 - Créer un widget contrôleur dédié **`TakeCheckerWidget`** (`app/mainwindow/takecheckerwidget.{h,cpp}`), héritant de `QWidget` et `MessageListener`, contenant :
   - Un bouton à bascule (`checkable`) **« Contrôler la prise »**.
-  - Un `QLabel` compact de résumé à sa droite (ex. : `2 à rescanner, 1 à vérifier` ou `Prise conforme`).
+  - Un `QLabel` compact de résumé à sa droite (ex. : `7 à rescanner, 7 à vérifier` ou `Prise conforme`).
 - **Source des données :** `TakeCheckerWidget` accède au `const Piano&` courant via le gestionnaire de piano de l'application (`PianoManager` / `Application::getInstance().getPianoManager()`, suivant le pattern exact utilisé par `RecordingQualityBar` et `MainWindow`).
 - **Câblage :** `TakeCheckerWidget` est instancié dans `SignalAnalyzerGroupBox` (sous la barre de qualité / label Hz, ou à côté de `HighResDiagnosticLabel` s'il est présent) et reçoit un pointeur vers `KeyboardGraphicsView` (câblé dans `MainWindow`).
 
@@ -37,13 +37,14 @@
 
 ## 3. Règles de diagnostic, priorités et calcul de référence
 
-### 3.1. Calcul de la médiane de référence `B_ref`
+### 3.1. Calcul de la tendance de référence `B_ref` (Régression Theil-Sen)
 
 Pour une touche enregistrée d'index `i` (0-based, 0 = note la plus grave) :
 - **Cloisonnement au Break :** Recherche strictement confinée au même registre : `[0, numberOfBassKeys - 1]` (basses) ou `[numberOfBassKeys, numberOfKeys - 1]` (aigus).
 - **Voisine valide :** Touche `j != i` avec `isRecorded() == true` et `measuredInharmonicity > 0`.
-- **Fenêtre :** Jusqu'aux **3 voisines valides les plus proches à gauche** et **3 à droite** (maximum 6 touches).
-- **Médiane :** Après tri croissant des `N` voisines valides, élément central si `N` impair, moyenne des deux éléments centraux si `N` pair. Si `N < 2`, le critère de cohérence de B est ignoré.
+- **Fenêtre :** Jusqu'aux **8 voisines valides les plus proches à gauche** et **8 à droite** (maximum 16 touches).
+- **Régression de Theil-Sen :** Puisque \(B\) suit une pente naturelle (surtout autour du Break), on ajuste une droite robuste sur \(\ln(B)\) en fonction de l'index \(j\). On calcule la médiane des pentes deux à deux, puis la médiane des ordonnées à l'origine. `B_ref` est la valeur de cette droite évaluée à l'index `i`.
+- **Cas limite (< 3 voisines valides) :** Si moins de 3 voisines valides sont disponibles, le critère de cohérence de B est ignoré pour cette touche.
 
 ### 3.2. Critères de déclenchement (corrigés des branches mortes et limites physiques)
 
@@ -56,16 +57,16 @@ Chaque touche enregistrée (`isRecorded() == true`) est évaluée sur les 4 crit
 | **1. Qualité spectrale** *(uniquement si `i < keyboard.getKeyNumberOfA4() + maxQualityCheckSemitones`)* | `quality < thresholdQualityCritical` *(défaut `0.15`)* | `thresholdQualityCritical <= quality < thresholdQualityWarning` *(défaut `0.25`)*. *Garde-fou : si Warning < Critical, forcer Warning = Critical.* |
 | **2. Cohérence de B legacy** *(si `B_ref > 0` et `B > 0`)* | `|B - B_ref| / B_ref > thresholdDeltaBCritical` *(défaut `0.45`)* | `thresholdDeltaBWarning (défaut 0.25) < |B - B_ref| / B_ref <= thresholdDeltaBCritical (défaut 0.45)`. *Garde-fou : si Warning > Critical, forcer Warning = Critical.* |
 | **3. Présence de B legacy** *(si `i < keyboard.getKeyNumberOfA4() + maxInharmonicityCheckSemitones`)* | `measuredInharmonicity <= 0` *(fixe)* | *(Non applicable — au-delà, `B == 0` est normal).* |
-| **4. Diagnostic `HighResB`** *(uniquement si `!candidates.empty()`)* | **Incohérence forte du fit spectral :** `identifiable == true` **et** `B_ref > 0` **et** `|B_spectral - B_ref| / B_ref > thresholdDeltaBCritical` *(défaut `0.45`)* | **Fit rejeté sous la borne physique :** (`!identifiable && i < keyboard.getKeyNumberOfA4() + maxInharmonicityCheckSemitones`) **OU** **Divergence avec le legacy :** (`identifiable == true` et `B_legacy > 0` et `|B_spectral - B_legacy| / B_legacy > thresholdHighResDiff` *(défaut `0.30`)*) |
+| **4. Diagnostic `HighResB`** *(uniquement si `!candidates.empty()`)* | *(Non applicable — le Critère 4 n'est jamais bloquant).* | **Divergence HighResB / Legacy :** `identifiable == true` **et** `confidence >= 0.75` **et** `B_legacy > 0` **et** `|B_spectral - B_legacy| / B_legacy > thresholdHighResDiff` *(défaut `0.30`)*. |
 
-**Distinction entre critère 2 et critère 4 :** Le critère 2 évalue la cohérence du **`B` legacy** vis-à-vis des voisines (`B_ref`). Le critère 4 évalue la cohérence du **`B_spectral`** (fit HighRes) vis-à-vis des voisines (`B_ref`) ou du legacy (`B_legacy`). Ce sont **deux sources indépendantes** :
+**Distinction entre critère 2 et critère 4 :** Le critère 2 évalue la cohérence du **`B` legacy** vis-à-vis de la tendance du registre (`B_ref`). Le critère 4 évalue la cohérence du **`B_spectral`** (fit HighRes) vis-à-vis du legacy (`B_legacy`). Ce sont **deux sources indépendantes** :
 - Si seul le critère 2 déclenche : « B legacy aberrante ».
-- Si seul le critère 4 déclenche : « B spectral aberrant » (ou « Fit HighRes rejeté »).
+- Si seul le critère 4 déclenche : « B spectral divergent ».
 - Si les deux déclenchent : les deux raisons sont listées distinctement dans l'infobulle (pas de fusion, pas de double comptage dans le résumé — la touche n'est comptée qu'une fois).
 
 **Justifications terrain (calibration Gaveau 2026 & post-patch 1.9.5) :**
 - **Seuils de qualité (`0.15` / `0.25`) et plafond de validité (`A4 + 7`, soit touche 55 / ~1 kHz) :** Sur un piano sain, la qualité legacy dans les graves oscille naturellement autour de `0.22–0.38` (`A0 = 0.28`). Calibrer Critique à `0.15` et Avertissement à `0.25` cible les vrais accidents dans la zone où la jauge est valide. Au-dessus de ~1 kHz (`A4 + 7`), la jauge `quality` legacy est connue périmée (constat C9) et est donc ignorée.
-- **Critère 4 sans branche morte ni dilution dans les aigus :** Puisque `C = 0` dès que `identifiable == false`, un fit rejeté par le gate déclenche un **Avertissement (Orange)** uniquement sous `A4 + 17` (zone où un fit est normalement attendu), évitant d'allumer tout le haut-médium/aigu (touches 52–65) en orange après la déduplication du patch 1.9.5. **Critique (Rouge)** est réservé aux cas où `HighResB` converge vers une valeur aberrante par rapport aux voisines (`B_ref`). Si `candidates.empty()`, le critère 4 est ignoré.
+- **Critère 4 strictement non bloquant et haute confiance :** Le module HighResB est un diagnostic expérimental. Un fit rejeté (manque de partiels, fréquent dans le médium-aigu) ne déclenche plus d'alerte. Une divergence entre B_spectral et B_legacy n'est signalée en Orange que si `confidence >= 0.75`, pour ne pas alerter sur un fit peu fiable.
 - **Borne `maxInharmonicityCheckSemitones` (`17`, configurable) :** Paramétrable dans `QSettings` pour s'adapter aux pianos à cordes filées courtes ou longues.
 
 ### 3.3. Règle d'agrégation
@@ -94,7 +95,7 @@ void clearKeyOverlays(const QString& layerId);
 - **Survie aux redessins :** Les couches sont stockées dans `KeyboardGraphicsView` (et appliquées dans la méthode de peinture/mise à jour de l'item de touche), garantissant qu'un clic, une sélection ou un redimensionnement n'efface jamais un overlay actif.
 - **Restauration stricte :** `clearKeyOverlays("take_checker")` supprime uniquement la couche du contrôleur de prise et restaure le `baseToolTip` (ou uniquement la couche 1.9 bis si elle est active).
 
-### Exemple de rendu et de comptage (cas réel piano Gaveau, `docs-v2/gaveau v2.ept`)
+### Exemple de rendu et de comptage (résultat réel sur `docs-v2/gaveau v2.ept`)
 
 - **Touche #26 (D3) :** `quality = 0.70` (OK), `B = 5.48e-5` vs `B_ref = 2.06e-4` (-73 %, Critique sur critère 2), `HighResB` identifiable (`C = 0.96`, OK sur critère 4).
   - Statut : **Critique (Rouge)** — Comptée une fois dans « à rescanner ».
@@ -114,7 +115,7 @@ void clearKeyOverlays(const QString& layerId);
     • B legacy aberrante : 2.76e-3 (médiane voisines : 5.17e-3, -47 %)
     ```
 
-- **Résumé affiché à côté du bouton :** `2 à rescanner, 0 à vérifier`.
+- **Résumé affiché à côté du bouton :** `7 à rescanner, 7 à vérifier` (résultat réel après Theil-Sen sur Gaveau v2.ept).
 
 ---
 

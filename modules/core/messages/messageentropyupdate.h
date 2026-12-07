@@ -12,6 +12,9 @@
  //=============================================================================
  //                       Message : entropy update (V2 2.4)
  //=============================================================================
+ // Copyright 2026 Rodolphe Nesti
+ // Based on Entropy Piano Tuner (Copyright 2016 Haye Hinrichsen, Christoph Wick)
+ // Created: 2026-11-28
 
 #ifndef MESSAGEENTROPYUPDATE_H
 #define MESSAGEENTROPYUPDATE_H

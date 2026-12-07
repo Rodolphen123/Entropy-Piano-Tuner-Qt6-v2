@@ -28,6 +28,7 @@
 #include <QVBoxLayout>
 
 #include "displaysize.h"
+#include "takecheckerwidget.h"
 
 VolumeControlGroupBox::VolumeControlGroupBox(QWidget *parent)
     : DisplaySizeDependingGroupBox(parent, new QVBoxLayout,
@@ -145,6 +146,12 @@ VolumeControlGroupBox::VolumeControlGroupBox(QWidget *parent)
     muteSpeakerButton->setWhatsThis(
         tr("Click this button to mute the speaker or headphone."));
   }
+
+  //1.11
+  mainLayout->addSpacing(6);
+  mTakeCheckerWidget = new TakeCheckerWidget(this);
+  mainLayout->addWidget(mTakeCheckerWidget);
+
 
   mainLayout->addStretch();
 

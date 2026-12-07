@@ -40,9 +40,13 @@ namespace
 {
     constexpr int HIGH_RES_ANALYSIS_SAMPLES = 32768;
     constexpr int HIGH_RES_ZERO_PADDING = 4;
+    constexpr int HIGH_RES_EXTRACTOR_VERSION = 2;
     constexpr int HIGH_RES_MAX_PARTIAL = 25;
     constexpr int HIGH_RES_MAX_CANDIDATES_PER_PARTIAL = 5;
     constexpr double HIGH_RES_MIN_SNR = 6.0;
+    constexpr double HIGH_RES_MIN_RELATIVE_INTENSITY = 0.005;
+    constexpr double HIGH_RES_MAX_WINDOW_CENTS = 200.0;
+    constexpr double HIGH_RES_XML_DEDUP_TOLERANCE_HZ = 0.05;
     constexpr double HIGH_RES_OUTLIER_CENTS = 15.0;
 
     struct HighResObservation
@@ -209,6 +213,7 @@ Key::HighResPeaksMetadata FFTAnalyzer::extractHighResPeaks(
     const FFTWVector& rawPcm, int samplingRate, double f1SeedHz, double bSeed)
 {
     Key::HighResPeaksMetadata result;
+    result.extractorVersion = HIGH_RES_EXTRACTOR_VERSION;
     result.samplingRateHz = samplingRate;
     result.f1SeedHz = f1SeedHz;
     result.bSeed = bSeed;
@@ -269,6 +274,21 @@ Key::HighResPeaksMetadata FFTAnalyzer::extractHighResPeaks(
         MathTools::roundToInteger(3.0 / binWidthHz)));
     const int maxBin = static_cast<int>(amplitude.size()) - 2;
 
+    // 1. Pré-calcul des fenêtres de recherche par rang [1, maxPartial]
+    struct RankWindow
+    {
+        int n = 0;
+        double predictedHz = 0.0;
+        double halfWidthCents = 0.0;
+        int firstBin = 0;
+        int lastBin = -1;
+    };
+
+    std::vector<RankWindow> rankWindows;
+    rankWindows.reserve(maxPartial);
+    int globalFirstBin = maxBin + 1;
+    int globalLastBin = 0;
+
     for (int n = 1; n <= maxPartial; ++n)
     {
         const double nd = static_cast<double>(n);
@@ -277,73 +297,149 @@ Key::HighResPeaksMetadata FFTAnalyzer::extractHighResPeaks(
         if (!(fnInit > 0.0) || fnInit >= samplingRate * 0.5) continue;
 
         const double stretchCents = 866.0 * std::abs(bSeed) * (nd * nd - 1.0);
-        const double halfWidthCents = std::min(400.0, stretchCents + 15.0);
+        const double halfWidthCents = std::min(HIGH_RES_MAX_WINDOW_CENTS, stretchCents + 15.0);
         const double factor = std::pow(2.0, halfWidthCents / 1200.0);
         const int firstBin = std::max(1, static_cast<int>(std::floor(fnInit / factor / binWidthHz)));
         const int lastBin = std::min(maxBin,
             static_cast<int>(std::ceil(fnInit * factor / binWidthHz)));
         if (lastBin - firstBin < 2) continue;
 
-        std::vector<HighResObservation> candidates;
-        for (int i = firstBin; i <= lastBin; ++i)
+        rankWindows.push_back({ n, fnInit, halfWidthCents, firstBin, lastBin });
+        globalFirstBin = std::min(globalFirstBin, firstBin);
+        globalLastBin = std::max(globalLastBin, lastBin);
+    }
+
+    if (rankWindows.empty() || globalFirstBin > globalLastBin) return result;
+
+    // 2. Détection des pics spectraux uniques (identifiés par leur bin FFT i)
+    struct RawSpectralPeak
+    {
+        int bin = 0;
+        double frequencyHz = 0.0;
+        double intensity = 0.0;
+        double snrLinear = 0.0;
+    };
+
+    std::vector<RawSpectralPeak> rawPeaks;
+    double maxIntensity = 0.0;
+
+    for (int i = globalFirstBin; i <= globalLastBin; ++i)
+    {
+        if (amplitude[i] < amplitude[i - 1] || amplitude[i] <= amplitude[i + 1])
+            continue;
+
+        // Vérifier que le bin i appartient à au moins une fenêtre de rang
+        bool inAnyWindow = false;
+        for (const auto& rw : rankWindows)
         {
-            if (amplitude[i] < amplitude[i - 1] || amplitude[i] <= amplitude[i + 1])
-                continue;
+            if (i >= rw.firstBin && i <= rw.lastBin)
+            {
+                inAnyWindow = true;
+                break;
+            }
+        }
+        if (!inAnyWindow) continue;
 
-            std::vector<double> localNoise;
-            const int left = std::max(1, i - noiseRadius);
-            const int right = std::min(maxBin, i + noiseRadius);
-            for (int j = left; j <= right; ++j)
-                if (std::abs(j - i) > 3) localNoise.push_back(amplitude[j]);
-            const double noise = medianValue(std::move(localNoise));
-            const double snr = noise > 0.0
-                ? std::min(1e6, amplitude[i] / noise) : 1e6;
-            if (snr < HIGH_RES_MIN_SNR) continue;
+        std::vector<double> localNoise;
+        const int left = std::max(1, i - noiseRadius);
+        const int right = std::min(maxBin, i + noiseRadius);
+        for (int j = left; j <= right; ++j)
+            if (std::abs(j - i) > 3) localNoise.push_back(amplitude[j]);
+        const double noise = medianValue(std::move(localNoise));
+        const double snr = noise > 0.0
+            ? std::min(1e6, amplitude[i] / noise) : 1e6;
+        if (snr < HIGH_RES_MIN_SNR) continue;
 
-            const double l = std::log(std::max(amplitude[i - 1], 1e-300));
-            const double c = std::log(std::max(amplitude[i], 1e-300));
-            const double r = std::log(std::max(amplitude[i + 1], 1e-300));
-            const double curvature = l - 2.0 * c + r;
-            double delta = std::abs(curvature) > 1e-12
-                ? 0.5 * (l - r) / curvature : 0.0;
-            delta = std::max(-0.5, std::min(0.5, delta));
+        const double l = std::log(std::max(amplitude[i - 1], 1e-300));
+        const double c = std::log(std::max(amplitude[i], 1e-300));
+        const double r = std::log(std::max(amplitude[i + 1], 1e-300));
+        const double curvature = l - 2.0 * c + r;
+        double delta = std::abs(curvature) > 1e-12
+            ? 0.5 * (l - r) / curvature : 0.0;
+        delta = std::max(-0.5, std::min(0.5, delta));
 
-            candidates.push_back({n, (i + delta) * binWidthHz,
-                                  amplitude[i], snr, binWidthHz});
+        const double freqHz = (i + delta) * binWidthHz;
+        rawPeaks.push_back({ i, freqHz, amplitude[i], snr });
+        maxIntensity = std::max(maxIntensity, amplitude[i]);
+    }
+
+    if (rawPeaks.empty() || maxIntensity <= 0.0) return result;
+
+    // 3. Plancher d'intensité relative (0.005 * I_max)
+    const double minIntensity = HIGH_RES_MIN_RELATIVE_INTENSITY * maxIntensity;
+    std::vector<RawSpectralPeak> filteredPeaks;
+    filteredPeaks.reserve(rawPeaks.size());
+    for (const auto& p : rawPeaks)
+    {
+        if (p.intensity >= minIntensity)
+            filteredPeaks.push_back(p);
+    }
+
+    // 4. Tri déterministe : intensité décroissante, puis fréquence croissante
+    std::sort(filteredPeaks.begin(), filteredPeaks.end(),
+        [](const RawSpectralPeak& a, const RawSpectralPeak& b) {
+            if (a.intensity != b.intensity) return a.intensity > b.intensity;
+            return a.frequencyHz < b.frequencyHz;
+        });
+
+    // 5. Bijection partielle gloutonne (« un pic, un rang »)
+    std::vector<bool> claimedRanks(maxPartial + 1, false);
+    std::map<int, std::vector<RawSpectralPeak>> assignedByRank;
+
+    for (const auto& peak : filteredPeaks)
+    {
+        int bestRank = -1;
+        double bestAbsCents = std::numeric_limits<double>::infinity();
+
+        for (const auto& rw : rankWindows)
+        {
+            if (claimedRanks[rw.n]) continue;
+            if (peak.bin < rw.firstBin || peak.bin > rw.lastBin) continue;
+
+            const double absCents = std::abs(residualCents(peak.frequencyHz, rw.predictedHz));
+            if (absCents <= rw.halfWidthCents)
+            {
+                // Départage déterministe : si même |Δc|, retenir le plus petit rang n
+                if (absCents < bestAbsCents || (absCents == bestAbsCents && rw.n < bestRank))
+                {
+                    bestAbsCents = absCents;
+                    bestRank = rw.n;
+                }
+            }
         }
 
-        std::sort(candidates.begin(), candidates.end(),
-            [](const HighResObservation& a, const HighResObservation& b) {
-                return a.intensity > b.intensity;
-            });
-
-        int candidateIndex = 1;
-        for (const auto& candidate : candidates)
+        if (bestRank > 0)
         {
-            bool duplicate = false;
-            for (const auto& saved : result.candidates)
-                if (saved.n == n && std::abs(saved.frequencyHz - candidate.frequencyHz) < 2.0 * binWidthHz)
-                {
-                    duplicate = true;
-                    break;
-                }
-            if (duplicate) continue;
-            result.candidates.push_back({n, candidate.frequencyHz,
-                candidate.intensity, candidate.snrLinear, candidateIndex++});
-            if (candidateIndex >= HIGH_RES_MAX_CANDIDATES_PER_PARTIAL) break;
+            claimedRanks[bestRank] = true;
+            assignedByRank[bestRank].push_back(peak);
+        }
+    }
+
+    // 6. Construction de result.candidates dans l'ordre croissant des rangs n
+    for (const auto& entry : assignedByRank)
+    {
+        const int n = entry.first;
+        int candidateIndex = 1;
+        for (const auto& peak : entry.second)
+        {
+            result.candidates.push_back({ n, peak.frequencyHz,
+                peak.intensity, peak.snrLinear, candidateIndex++ });
+            if (candidateIndex > HIGH_RES_MAX_CANDIDATES_PER_PARTIAL) break;
         }
     }
 
     return result;
 }
 
+
 Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
     const Key::HighResPeaksMetadata& peaks)
 {
     Key::HighResInharmonicityEstimate estimate;
 
-    // 1. Vérification des métadonnées de base
-    if (peaks.version != 1 || peaks.extractorVersion != 1
+    // 1. Vérification des métadonnées de base (accepte extractorVersion 1 et 2)
+    if (peaks.version != 1
+        || (peaks.extractorVersion != 1 && peaks.extractorVersion != 2)
         || peaks.samplingRateHz <= 0.0 || peaks.fftSize <= 0
         || peaks.analysisSamples <= 0 || peaks.candidates.empty()) {
         LogI("HighResB diag: ABANDON (metadata invalide ou candidates vide)");
@@ -351,21 +447,76 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
     }
 
     const double binWidthHz = peaks.samplingRateHz / peaks.fftSize;
-    std::map<int, std::vector<HighResObservation>> groups;
+
+    // 1bis. Post-sécurité à la relecture XML : déduplication par fréquence (±0.05 Hz)
+    // Conserve uniquement l'occurrence dont l'écart |Δc| à f_pred(n) est minimal.
+    std::vector<Key::HighResPeakCandidate> validRaw;
+    validRaw.reserve(peaks.candidates.size());
     int rejectedSnr = 0;
 
-    // 2. Filtrage par SNR
     for (const auto& p : peaks.candidates)
     {
         if (p.n <= 0 || p.frequencyHz <= 0.0 || p.snrLinear < HIGH_RES_MIN_SNR) {
             rejectedSnr++;
             continue;
         }
+        validRaw.push_back(p);
+    }
+
+    auto seedErrorCents = [&peaks](const Key::HighResPeakCandidate& p) -> double {
+        if (peaks.f1SeedHz <= 0.0) return std::numeric_limits<double>::infinity();
+        const double nd = static_cast<double>(p.n);
+        const double bSeed = std::max(0.0, peaks.bSeed);
+        const double fnPred = nd * peaks.f1SeedHz * std::sqrt(
+            (1.0 + bSeed * nd * nd) / (1.0 + bSeed));
+        return std::abs(residualCents(p.frequencyHz, fnPred));
+        };
+
+    // Trier par fréquence croissante pour regrouper les doublons à ±0.05 Hz
+    std::sort(validRaw.begin(), validRaw.end(),
+        [](const Key::HighResPeakCandidate& a, const Key::HighResPeakCandidate& b) {
+            if (a.frequencyHz != b.frequencyHz) return a.frequencyHz < b.frequencyHz;
+            return a.n < b.n;
+        });
+
+    std::vector<Key::HighResPeakCandidate> deduped;
+    deduped.reserve(validRaw.size());
+    int dedupRemoved = 0;
+
+    for (const auto& cand : validRaw)
+    {
+        if (!deduped.empty()
+            && std::abs(cand.frequencyHz - deduped.back().frequencyHz) <= HIGH_RES_XML_DEDUP_TOLERANCE_HZ)
+        {
+            ++dedupRemoved;
+            const double prevErr = seedErrorCents(deduped.back());
+            const double currErr = seedErrorCents(cand);
+            if (currErr < prevErr || (currErr == prevErr && cand.n < deduped.back().n))
+            {
+                deduped.back() = cand;
+            }
+        }
+        else
+        {
+            deduped.push_back(cand);
+        }
+    }
+
+    if (dedupRemoved > 0)
+    {
+        LogI("HighResB dedup (f1=%.1f Hz): %d doublons retirés", peaks.f1SeedHz, dedupRemoved);
+    }
+
+    std::map<int, std::vector<HighResObservation>> groups;
+    for (const auto& p : deduped)
+    {
         groups[p.n].push_back({ p.n, p.frequencyHz, p.intensity, p.snrLinear, binWidthHz });
     }
 
-    LogI("HighResB diag: total=%d, rejetés SNR=%d, groupes (rangs distincts)=%d",
-        static_cast<int>(peaks.candidates.size()), rejectedSnr, static_cast<int>(groups.size()));
+    LogI("HighResB diag: total=%d, rejetés SNR=%d, dedup=%d, groupes (rangs distincts)=%d",
+        static_cast<int>(peaks.candidates.size()), rejectedSnr, dedupRemoved,
+        static_cast<int>(groups.size()));
+
 
     // 3. Vérification du nombre de rangs
     if (groups.size() < 3) {

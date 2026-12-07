@@ -52,6 +52,18 @@ void GraphicsKeyItem::initShapes(qreal b_w, qreal b_h, qreal w_w, qreal w_h) {
     }
 }
 
+void GraphicsKeyItem::setOverlayVisual(const QColor& borderColor, bool showBadge) {
+    mOverlayBorderColor = borderColor;
+    mShowAlertBadge = showBadge;
+    update();
+}
+
+void GraphicsKeyItem::clearOverlayVisual() {
+    mOverlayBorderColor = QColor();
+    mShowAlertBadge = false;
+    update();
+}
+
 
 GraphicsKeyItem::GraphicsKeyItem(KeyColor color, const QString &text, const QColor &textColor) :
     QGraphicsRectItem(mKeyRects[color]),
@@ -69,6 +81,33 @@ void GraphicsKeyItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *o
     painter->setPen(pen());
     painter->setBrush(brush());
     painter->drawPath(mKeyShapes[mKeyColor]);
+
+    if (mOverlayBorderColor.isValid()) {    //1.11
+        painter->save();
+        QPen overlayPen(mOverlayBorderColor, 3.0);
+        overlayPen.setCosmetic(true);
+        painter->setPen(overlayPen);
+        painter->setBrush(Qt::NoBrush);
+        painter->drawPath(mKeyShapes[mKeyColor]);
+
+        if (mShowAlertBadge) {
+            const qreal r = std::min(rect().width() * 0.42, 4.5);
+            const QPointF center(rect().right() - r - 1.0, rect().top() + r + 1.5);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(mOverlayBorderColor);
+            painter->drawEllipse(center, r, r);
+
+            QFont badgeFont = mFont;
+            badgeFont.setBold(true);
+            badgeFont.setPixelSize(std::max(7, static_cast<int>(r * 1.8)));
+            painter->setFont(badgeFont);
+            painter->setPen(Qt::white);
+            painter->drawText(QRectF(center.x() - r, center.y() - r, 2 * r, 2 * r),
+                Qt::AlignCenter, QStringLiteral("!"));
+        }
+        painter->restore();
+    }
+
 
     // draw text
     painter->rotate(-90);

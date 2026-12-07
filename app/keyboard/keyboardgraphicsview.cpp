@@ -467,6 +467,10 @@ void KeyboardGraphicsView::changeTotalNumberOfKeys(int keys, int keyA) {
   mKeysGraphicsItems.resize(keys);
   mMarkerPixmapItems.resize(keys);
 
+  //1.11
+  mBaseToolTips.clear();
+  mBaseToolTips.resize(keys);
+
   // big gradient as shadow
   QLinearGradient shadowGradient(0, 0, 0, KEY_HEIGHT);
   shadowGradient.setSpread(QGradient::PadSpread);
@@ -530,6 +534,10 @@ void KeyboardGraphicsView::changeTotalNumberOfKeys(int keys, int keyA) {
     item->setPen(borderpen);
     mKeysGraphicsItems[i] = item;
 
+    //1.11
+    mBaseToolTips[i] = item->toolTip();
+
+
     if (keyColorType == KC_BLACK) {
       item->setZValue(1);
     }
@@ -545,6 +553,10 @@ void KeyboardGraphicsView::changeTotalNumberOfKeys(int keys, int keyA) {
 
   fitAllInView();
   updateGeometry();
+
+  //1.11
+  applyAllOverlays();
+
 }
 
 void KeyboardGraphicsView::fitAllInView() {
@@ -603,4 +615,95 @@ QRectF KeyboardGraphicsView::getVisibleContentsRect() const {
   bottomRight.setY(TOTAL_HEIGHT);
 
   return QRectF(topLeft, bottomRight);
+}
+
+// 1.11
+void KeyboardGraphicsView::setKeyOverlays(const QString& layerId,
+    const QMap<int, KeyOverlay>& overlays) {
+    mOverlayLayers[layerId] = overlays;
+    applyAllOverlays();
+}
+
+void KeyboardGraphicsView::clearKeyOverlays(const QString& layerId) {
+    if (mOverlayLayers.remove(layerId) > 0) {
+        applyAllOverlays();
+    }
+}
+
+void KeyboardGraphicsView::applyAllOverlays() {
+    for (int i = 0; i < static_cast<int>(mKeysGraphicsItems.size()); ++i) {
+        applyOverlaysToKey(i);
+    }
+}
+
+void KeyboardGraphicsView::applyOverlaysToKey(int keyIndex) {
+    if (keyIndex < 0 || keyIndex >= static_cast<int>(mKeysGraphicsItems.size())) {
+        return;
+    }
+    auto* keyItem = dynamic_cast<GraphicsKeyItem*>(mKeysGraphicsItems[keyIndex]);
+    if (!keyItem) {
+        return;
+    }
+
+    QColor chosenBorder;
+    bool chosenBadge = false;
+    QStringList extraTips;
+
+    // Priorité de bordure : "take_checker" (1.11) l'emporte sur les autres couches (ex. "highres_c" 1.9 bis)
+    if (mOverlayLayers.contains("take_checker") &&
+        mOverlayLayers["take_checker"].contains(keyIndex)) {
+        const auto& ov = mOverlayLayers["take_checker"][keyIndex];
+        chosenBorder = ov.borderColor;
+        chosenBadge = ov.showAlertBadge;
+    }
+    else {
+        for (auto it = mOverlayLayers.constBegin(); it != mOverlayLayers.constEnd(); ++it) {
+            if (it.value().contains(keyIndex)) {
+                const auto& ov = it.value()[keyIndex];
+                if (ov.borderColor.isValid()) {
+                    chosenBorder = ov.borderColor;
+                    chosenBadge = ov.showAlertBadge;
+                    break;
+                }
+            }
+        }
+    }
+
+    // Concaténation ordonnée des infobulles actives (take_checker en premier si présent)
+    if (mOverlayLayers.contains("take_checker") &&
+        mOverlayLayers["take_checker"].contains(keyIndex)) {
+        const QString& tip = mOverlayLayers["take_checker"][keyIndex].extraToolTip;
+        if (!tip.isEmpty()) {
+            extraTips << tip;
+        }
+    }
+    for (auto it = mOverlayLayers.constBegin(); it != mOverlayLayers.constEnd(); ++it) {
+        if (it.key() == "take_checker") {
+            continue;
+        }
+        if (it.value().contains(keyIndex)) {
+            const QString& tip = it.value()[keyIndex].extraToolTip;
+            if (!tip.isEmpty()) {
+                extraTips << tip;
+            }
+        }
+    }
+
+    if (chosenBorder.isValid()) {
+        keyItem->setOverlayVisual(chosenBorder, chosenBadge);
+    }
+    else {
+        keyItem->clearOverlayVisual();
+    }
+
+    const QString baseTip = (keyIndex < mBaseToolTips.size()) ? mBaseToolTips[keyIndex] : QString();
+    if (extraTips.isEmpty()) {
+        keyItem->setToolTip(baseTip);
+    }
+    else if (baseTip.isEmpty()) {
+        keyItem->setToolTip(extraTips.join("\n"));
+    }
+    else {
+        keyItem->setToolTip(baseTip + "\n" + extraTips.join("\n"));
+    }
 }

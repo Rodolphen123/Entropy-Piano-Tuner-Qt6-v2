@@ -12,7 +12,10 @@
 //=============================================================================
 //                          Entropy evaluator (V2 2.4)
 //=============================================================================
-//
+// Copyright 2026 Rodolphe Nesti
+// Based on Entropy Piano Tuner (Copyright 2016 Haye Hinrichsen, Christoph Wick)
+// Created: 2026-11-28
+// 
 // Évalue H_rec, H_courbe et ΔH dans deux référentiels :
 //   - H_moteur : chaîne de prétraitement complète de v2.
 //   - H_commun : chaîne figée (normalize → SPLA → renormalize → mollifier
