@@ -1,6 +1,6 @@
-# Cahier des charges V2.8 — Entropy Piano Tuner (Qt 6) : amélioration acoustique et algorithmique
+# Cahier des charges V2.10 — Entropy Piano Tuner (Qt 6) : amélioration acoustique et algorithmique
 
-*Version consolidée du 27/11/2026. Statuts des constats techniques : **Vérifié** = lu directement dans le code ou dans un fichier .ept ; **Scan** = issu du scan du code, à confirmer par le banc d'essai.*
+*Version consolidée du 07/12/2026. Statuts des constats techniques : **Vérifié** = lu directement dans le code ou dans un fichier .ept ; **Scan** = issu du scan du code, à confirmer par le banc d'essai.*
 
 **En bref (tout le projet).** Entropy Piano Tuner calcule la hauteur idéale de chaque note d'un piano à partir de son enregistrement. Ce cahier des charges décrit comment rendre ce calcul plus juste (mesures plus précises), reproductible (même résultat à chaque lancement) et plus complet (exploration plus poussée, point de rupture du chevalet, journal des essais). Le temps de calcul n'est pas une contrainte : jusqu'à environ 45 minutes sont acceptables entre le scan du piano et l'accord.
 
@@ -38,7 +38,7 @@
 
 | Réf | Fichier / fonction | Constat | Statut | Lot |
 | --- | --- | --- | --- | --- |
-| C1 | entropyminimizer.cpp (mPitch, modifySpectralComponent, getPitchET440) | mPitch est un std::vector\<int> ; la fréquence enregistrée (getRecordedPitchET440AsInt) et la retouche manuelle de la courbe (getPitchET440) sont arrondies à l'entier : pas de 1 cent, jusqu'à ±0,5 cent d'erreur de placement. | Vérifié | 3.1, 3.6 |
+| C1 | entropyminimizer.cpp (mPitch, modifySpectralComponent, getPitchET440) | mPitch est un std::vector\<int\> ; la fréquence enregistrée (getRecordedPitchET440AsInt) et la retouche manuelle de la courbe (getPitchET440) sont arrondies à l'entier : pas de 1 cent, jusqu'à ±0,5 cent d'erreur de placement. | Vérifié | 3.1, 3.6 |
 | C2 | entropyminimizer.cpp (computeEntropy, addToAccumulator) | À chaque essai : copie de l'accumulateur, parcours total, normalisation et logarithme sur tous les bins. | Vérifié | 3.2 |
 | C3 | entropyminimizer.cpp (minimizeEntropy) | Monte-Carlo à température nulle, graine aléatoire, arrêt heuristique (pbVel) : minima locaux et résultat variable selon la graine. | Vérifié | 3.3 |
 | C4 | auditorypreprocessing.cpp (performAuditoryPreprocessing) | cleanSpectrum s'exécute avant extrapolateInharmonicity : il utilise donc un B potentiellement faux. | Vérifié | 1.2 |
@@ -77,14 +77,18 @@
 - **1.6 Coupure basse** *(copie v2)* : remplacer 5·ftom(f)/6 par ftom(5.0·f/6.0). À noter dans la non-régression.
 - **1.7 Fenêtrage temporel** : fenêtre paramétrable pour comparer, sur signaux synthétiques, le fondu actuel (2 %), Tukey (α entre 0,1 et 0,2), Hann et Blackman-Harris.
 - **1.8 Conservation en mémoire du spectre avant mollification (`spectrumcalculate`)** : chaque touche conserve pendant l'exécution une copie du spectre moteur après prétraitement et avant mollification. Cette copie sert à `H_moteur` (2.4) et permettra de restaurer le même spectre à chaque échelle du mollificateur (3.5), sans mollification en cascade. Le spectre source du `.ept` n'est pas remplacé. Le prétraitement est recalculé à chaque nouveau lancement ; le cache est volatil, non écrit ni relu dans le `.ept`. Les anciens tags éventuels `<spectrumcalculate>` sont ignorés et les nouveaux fichiers ne les écrivent pas. Le cache est vidé si les données sources correspondantes changent.
-- **1.9 Estimation spectrale de B par touche (nouvelle étude)** : à chaque nouveau scan, extraire les pics candidats haute résolution depuis le PCM brut avant son prétraitement, indépendamment du moteur qui sera sélectionné ensuite. Persister les candidats et leurs métadonnées dans un conteneur XML dédié `<highrespeaks>` avec des enfants `<highrespeak>` ; ne pas réutiliser `<peak>` (balise V1 d'affichage/reconnaissance). Ne pas enregistrer le PCM. Ajuster conjointement f1 et B par régression robuste pondérée par l'incertitude fréquentielle ; le SNR n'est un proxy de poids qu'après calibration. Fournir une confiance et des diagnostics. Ne pas remplacer automatiquement le B du moteur avant validation sur répétitions de scans réels et validation croisée entre partiels ; les tests synthétiques vérifient l'algorithme mais ne suffisent pas à établir sa validité sur piano. Voir le CDC spécial `CDC_1.9_Estimation_B_spectrale2.md`.
+- **1.9 Estimation spectrale de B par touche (nouvelle étude + Patch 1.9.5 validé)** : à chaque nouveau scan, extraire les pics candidats haute résolution depuis le PCM brut avant son prétraitement, indépendamment du moteur qui sera sélectionné ensuite. Persister les candidats et leurs métadonnées dans un conteneur XML dédié `<highrespeaks>` avec des enfants `<highrespeak>` (`extractorVersion="2"`) ; ne pas réutiliser `<peak>` (balise V1 d'affichage/reconnaissance). Ne pas enregistrer le PCM.
+  - **Garde-fous d'extraction (Patch 1.9.5)** : plancher d'intensité relative `0.005 * I_max`, plafond de fenêtre de recherche à `200 cents`, bijection partielle gloutonne « un pic, un rang » (tri par intensité décroissante puis fréquence croissante, affectation au seul rang `n*` minimisant `|Δc|`), et post-déduplication par fréquence (`±0.05 Hz`) à la relecture XML.
+  - Ajuster conjointement f1 et B par régression robuste pondérée par l'incertitude fréquentielle. Fournir une confiance et des diagnostics (`HighResDiagnosticLabel`, sous-CDC 1.9 ter). Ne pas remplacer automatiquement le B du moteur avant validation complète sur répétitions de scans réels. Voir `CDC_1.9_Estimation_B_spectrale2.md` et `Patch-CDC-1.9.5`.
 - **1.10 Capture audio en Float / Int32 (V2)** : la capture audio accepte désormais les formats Float, Int32 et Int16, au lieu de Int16 uniquement. Le PCM consommé en aval (FFT, signalanalyzer, 1.9, detectClipping) reste un vecteur de doubles dans [−1, 1] : rien ne change au-delà du AudioRecorder.
-- **1.11 Contrôle visuel de la prise (UI)** *(copie v2, interface uniquement)* : outil d'aide à l'accordeur pour identifier les touches aberrantes après une passe d'enregistrement, afin de les rescanner ciblément.
-  - **Déclenchement** : bouton à bascule « Contrôler la prise » dans `SignalAnalyzerGroupBox`. L'analyse ne porte que sur les touches enregistrées (`isRecorded()`).
-  - **Logique** : calcul d'une médiane glissante de B sur les 5 touches voisines (sans franchir le Break). Détection des anomalies de qualité (< 0.25), d'écart de B (> 45%), ou d'échec HighResB.
-  - **Rendu** : liseré ou badge d'alerte sur `KeyboardGraphicsView` (rouge/orange). Ne remplace pas les couleurs de sélection existantes. Infobulle détaillée au survol.
-  - **Garde-fou** : les critères HighResB sont ignorés sur les anciens `.ept` (sans `<highrespeaks>`). Seuils configurables via QSettings.
-  - **Impact** : aucune modification du `.ept` ni des calculs. Voir `CDC_1.11.md` pour la spécification complète.
+- **1.11 Contrôle visuel de la prise (UI)** *(implémenté et validé, interface uniquement)* : outil d'aide à l'accordeur pour identifier les touches aberrantes après une passe d'enregistrement, afin de les rescanner ciblément.
+  - **Architecture et déclenchement** : contrôleur dédié `TakeCheckerWidget` (`MessageListener` autonome, `SignalAnalyzerGroupBox` restant passif) intégré dans `VolumeControlGroupBox` sous les boutons de niveau/mute, contenant le bouton à bascule « Contrôler la prise » et un label de résumé compact. L'analyse porte uniquement sur les touches enregistrées (`isRecorded()`). État purement session (`ui/diagnostics/showTakeChecker = false` au démarrage et à l'ouverture de projet).
+  - **Logique de détection (calibrée terrain)** :
+    - Qualité spectrale (`< 0.15` Critique, `< 0.25` Avertissement) évaluée uniquement sous `A4 + 7` (plafond de validité de la jauge legacy).
+    - Cohérence de `B_legacy` : référence `B_ref` calculée par **régression linéaire robuste de Theil-Sen sur `ln(B)`** sur une fenêtre de ±8 voisines valides dans le même registre (cloisonnée au Break `numberOfBassKeys`), éliminant la contagion par paquets d'outliers. Seuils : `> 45 %` Critique, `> 25 %` Avertissement.
+    - Présence de `B_legacy > 0` sous `A4 + 17` (`maxInharmonicityCheckSemitones`).
+  - **Rendu et API d'overlay générique** : API par couches nommées (`setKeyOverlays` / `clearKeyOverlays`) sur `KeyboardGraphicsView` et `GraphicsKeyItem` (liseré 3 px rouge/orange + badge `!`), partagée avec le sous-CDC 1.9 bis, avec persistance au redessin et restauration stricte du `baseToolTip`.
+  - **Impact** : aucune modification du `.ept` ni des calculs. Voir `Sous-CDC-1.11` (v2.3).
 
 ### Lot 2 — Interface, paramètres et indicateur d'entropie (Qt 6 / Qwt)
 
@@ -110,7 +114,7 @@
 - **3.3 Optimisation globale finale (VNS déterministe)** : s'applique à un candidat complet de N notes ; distincte de la construction de 3.9.
   - Règle d'or : garder la meilleure solution connue (bestPitch, bestJ) ; toute exploration qui dégrade J est rejetée.
   - Point de départ : la courbe initiale (3.8) ; options : un candidat de 3.9, le résultat de l'ancien Monte-Carlo, ou la courbe aux moindres carrés sur les coïncidences de partiels.
-  - Niveau 1 : descente par coordonnées, fenêtre \[−W, +W\] par touche, minimum exact, ordre de parcours déterministe alterné (de A4 vers les extrémités puis l'inverse).
+  - Niveau 1 : descente par coordonnées, fenêtre \[−W, +W\] par touche, minimum exact, ordre de parcours déterminé alterné (de A4 vers les extrémités puis l'inverse).
   - Niveau 2 : blocs harmoniquement couplés (octaves k et k+12, quintes k et k+7, douzièmes k et k+19, triplets k, k+7, k+12), pas égal à la moitié de la largeur du mollificateur de l'échelle courante, grille de 3 valeurs par touche puis affinage. Évolution possible : graphe d'interactions calculé à partir des partiels réels et des B mesurés.
   - Niveau 3 : translations de section (touches ≤ k ou ≥ k) et recherche locale itérée avec une suite fixe de perturbations plus grandes que le mollificateur (par exemple blocs d'octaves de ±5 cents), puis descente complète.
   - La tolérance de 3.8 s'applique à tous les mouvements. Arrêt : un cycle complet sans amélioration (ΔJ inférieur à 1e-10), borné par le budget de temps et l'annulation (cancelThread()).
@@ -211,6 +215,7 @@
 - **V2.5** : nombre de touches variable (N, notes relatives à A4), contenu des .ept établi (C14) et plan d'essais sans WAV, arrondis de getPitchET440, précision XML ramenée à une phrase, test d'ouverture croisée des .ept, séquences complétées (A3 en méthode 1, F3 en méthode 2).
 - **V2.8** : intégration de la revue du 1.5 bis (1.8) : spécification complète du cache spectrumcalculate, clarification de la portée du cap du mollificateur (1.5), dépendance de 3.5 au cache, risques .ept et portabilité du hash, double référentiel H_moteur / H_commun (2.4).
 - **V2.9** : ajout du point 1.9 (estimation spectrale de B depuis le PCM au scan, candidats haute résolution persistés sans conserver l'audio), décision d'extraire ces pics pour chaque nouveau scan quel que soit le moteur ultérieur, schéma XML distinct de `<peak>`, mise à jour du point 1.8 en cache mémoire uniquement et état du point 1.0 après activation de la correction multi-partiels.
+- **V2.10** : consolidation du point 1.9 avec le Patch 1.9.5 (`extractorVersion="2"`, plancher `0.005 * I_max`, bijection gloutonne « un pic, un rang », post-déduplication `±0.05 Hz` à la relecture XML) et mise à jour du point 1.11 après implémentation et validation terrain (`TakeCheckerWidget` dans `VolumeControlGroupBox`, régression linéaire robuste de Theil-Sen sur ±8 voisines cloisonnée au Break, seuils calibrés `0.15` / `0.25` sous `A4 + 7`, API d'overlay générique sur `KeyboardGraphicsView`).
 
 ## 9 — Amélioration à envisager
 - 9.1 Robustesse des valeurs d'inharmonicité B mesurées
@@ -243,6 +248,8 @@ La parallélisation sera progressive : commencer par les tâches indépendantes,
 Le temps de calcul n'étant pas une contrainte majeure (jusqu'à environ 45 minutes étant acceptable entre le scan et l'accord), la priorité reste la qualité acoustique et la fiabilité des résultats, avant la vitesse d'exécution.
 
 **Statut :** évolution future, non prioritaire. À engager après stabilisation et validation de l'optimiseur séquentiel.
+
+- **9.3 Pondération de la régularisation par la confiance** : au lieu de `w_k = 1` partout sauf `α_Break` au Break (cf. 3.4), pondérer chaque terme de la pénalité de courbure par la confiance locale du fit (par exemple `C_k` de HighResB, ou un SNR local). Une touche mal mesurée devrait moins peser sur la régularisation. À évaluer après validation de 3.4 dans sa forme simple (`λ = 0` par défaut, puis `λ > 0`), et après la calibration 7.2. Hors périmètre de la V2.10.
 
 ## Annexe A — Séquences d'accordage (ordre d'ajout des notes)
 
