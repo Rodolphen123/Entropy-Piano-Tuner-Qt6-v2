@@ -175,6 +175,7 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         {
         case MessageCaluclationProgress::CALCULATION_STARTED:
             mCalculationInProgress = true;
+            mEvaluateButton->setEnabled(false);
             mEntropyMoteurLabel->setText(tr("—"));
             mEntropyCommunLabel->setText(tr("—"));
             // we started this calculation
@@ -236,11 +237,25 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             break;
         }
     } else if (m->getType() == Message::MSG_PROJECT_FILE) {
+        mEntropyMoteurLabel->setText(tr("—"));
+        mEntropyCommunLabel->setText(tr("—"));
         updateTitle();
     }
     else if (m->getType() == Message::MSG_ENTROPY_UPDATE)
     {
         auto meu(std::static_pointer_cast<MessageEntropyUpdate>(m));
+        if (meu->isPreparing()) {
+            mEntropyMoteurLabel->setText(tr("Préparation de l’évaluation…"));
+            mEntropyCommunLabel->setText(tr("Préparation de l’évaluation…"));
+            return;
+        }
+        if (meu->hasFailed()) {
+            mEntropyMoteurLabel->setText(tr("Évaluation indisponible"));
+            mEntropyCommunLabel->setText(tr("Évaluation indisponible"));
+            mEvaluateButton->setEnabled(!mCalculationInProgress);
+            return;
+        }
+        mEvaluateButton->setEnabled(!mCalculationInProgress);
         mEntropyMoteurLabel->setText(
             QString("H_rec = %1   H_courbe = %2   ΔH = %3")
             .arg(meu->getHRecMoteur(), 0, 'f', 6)
@@ -311,6 +326,7 @@ void CalculationProgressGroup::onCancelCalculation()
     mStatusLabel->setText(tr("Calculation canceled"));
     mCalculationProgressBar->setValue(0);
     mStartCancelButton->setText(tr("Start calculation"));
+    mEvaluateButton->setEnabled(true);
 
     cancelCalculation();
     mCalculationInProgress = false;
@@ -340,6 +356,7 @@ void CalculationProgressGroup::onResetCalculation()
 
     mCalculationProgressBar->setValue(0);
     mStartCancelButton->setText(tr("Start calculation"));
+    mEvaluateButton->setEnabled(true);
 
     mCalculationInProgress = false;
 }
@@ -380,5 +397,6 @@ void CalculationProgressGroup::evaluateEntropy()
 {
     // V2 (2.4): demande l'évaluation à EntropyEvaluatorManager.
     // Le résultat arrivera via MSG_ENTROPY_UPDATE.
+    mEvaluateButton->setEnabled(false);
     MessageHandler::send<MessageEvaluateEntropy>();
 }

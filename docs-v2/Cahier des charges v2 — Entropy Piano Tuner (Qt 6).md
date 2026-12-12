@@ -1,6 +1,6 @@
-# Cahier des charges V2.10 — Entropy Piano Tuner (Qt 6) : amélioration acoustique et algorithmique
+# Cahier des charges V2.11 — Entropy Piano Tuner (Qt 6) : amélioration acoustique et algorithmique
 
-*Version consolidée du 07/12/2026. Statuts des constats techniques : **Vérifié** = lu directement dans le code ou dans un fichier .ept ; **Scan** = issu du scan du code, à confirmer par le banc d'essai.*
+*Version consolidée du 12/12/2026. Statuts des constats techniques : **Vérifié** = lu directement dans le code ou dans un fichier .ept ; **Scan** = issu du scan du code, à confirmer par le banc d'essai.*
 
 **En bref (tout le projet).** Entropy Piano Tuner calcule la hauteur idéale de chaque note d'un piano à partir de son enregistrement. Ce cahier des charges décrit comment rendre ce calcul plus juste (mesures plus précises), reproductible (même résultat à chaque lancement) et plus complet (exploration plus poussée, point de rupture du chevalet, journal des essais). Le temps de calcul n'est pas une contrainte : jusqu'à environ 45 minutes sont acceptables entre le scan du piano et l'accord.
 
@@ -15,7 +15,12 @@
 - **Principe directeur** :
   1. Le module historique `entropyminimizer` reste intact : c'est la référence de non-régression.
   2. Le nouveau module `entropyminimizerv2` a sa **propre copie** du prétraitement (auditorypreprocessing). Les corrections 1.2 à 1.6 s'y appliquent, jamais à l'ancien module.
-  3. Par défaut, les changements du code partagé (FFT, signal, maths) sont isolés derrière un paramètre dont la valeur par défaut préserve l'ancien comportement. Exception décidée pour le point 1.0 : les corrections FFT s'appliquent globalement, y compris au moteur historique. Le point 1.9 ajoute une extraction de données au scan sans remplacer les résultats historiques existants.
+  3. Par défaut, les changements du code partagé (FFT, signal, maths) sont isolés derrière un paramètre dont la valeur par défaut préserve l'ancien comportement.
+     **Exceptions documentées (amendées en V2.11) :**
+     - **1.0** (échelle FFT, sous-bin) : s'applique globalement, y compris au moteur historique.
+     - **1.3** (estimation de B par touche dans `estimateInharmonicity`) : s'applique globalement. Le moteur V1 en bénéficie. Justification : l'estimation de B est un progrès mesurable (pondération SNR, recherche fine) qui améliore la qualité du scan pour les deux moteurs, sans changer l'API. Le comportement de V1 change légèrement mais reste dans la dispersion inter-graines.
+     - **1.9** (extraction des pics haute résolution) : s'ajoute au scan sans remplacer les résultats historiques existants (`recordedFrequency`, `measuredInharmonicity` sont conservés).
+     - **1.10** (audio) : le défaut auto change le comportement sur les périphériques Float-capables (écart assumé, motivé par la qualité de capture).
   4. Les essais sur l'optimiseur (données figées) et ceux sur la FFT (signaux synthétiques, nouveaux scans) sont menés séparément, pour savoir ce qui a changé quoi.
 - **Notation des notes** : notation scientifique (A4 = 440 Hz, soit La3 en notation française). **Un piano n'a pas toujours 88 touches** : le nombre de touches N et l'indice de A4 (mKeyNumberOfA4) viennent des paramètres du piano. Les notes sont donc exprimées par rapport à A4 (F3 = A4−16, F4 = A4−4). Les numéros de touche donnés en exemple (A0 = 0, F3 = 32, F4 = 44, A4 = 48) ne valent que pour un piano de 88 touches commençant à A0. Contrainte vue dans le code : ComputeInitialTuningCurve s'arrête si mKeyNumberOfA4 ≤ 13 ou si N − mKeyNumberOfA4 ≤ 13.
 - **Reprise avec l'assistant** : il ne peut ouvrir que les liens collés dans le message (de préférence les liens Raw). Joindre ce document et les liens des fichiers à lire.
@@ -71,7 +76,13 @@
 - **1.0 Échelle FFT et sous-bin de f1** : le chemin partagé utilise la longueur réelle N\_fft (fq = q·Fs/N\_fft) et l'interpolation parabolique sous-bin de `findAccuratePeakFrequency()`. `estimateFrequencyShift()` est appliqué lorsque la superposition de la touche courante a au moins 3 partiels fiables et que f1 ≤ 1 000 Hz ; la superposition est vidée à chaque touche pour éviter toute réutilisation d'état périmé. Le décalage est calculé autour de 9,5 et borné à ±10 cents. L'ancien comportement FFT n'est pas préservé : le nouveau comportement s'applique aussi au moteur historique. Valider sur signaux synthétiques (fréquences, durées, fenêtres), puis sur de nouveaux scans ; le biais d'interpolation dépend du fenêtrage (1.7).
 - **1.1 Pondération dBA** : conserver la courbe existante de convertToSPLA.
 - **1.2 Ordre du prétraitement** *(copie v2, validé sur données : 30/21/14 touches concernées E5 → A7 sur les trois .ept de test)* : exécuter extrapolateInharmonicity() avant cleanSpectrum().
-- **1.3 B fin et Break** *(copie v2)* : par touche, recherche en deux étapes (balayage grossier puis optimisation fine) avec pondération des partiels par rapport signal/bruit ; entre touches, ajustement robuste de ln B (Huber ou Theil-Sen) en deux segments, cordes filées \[0 .. breakKeyIndex−1\] et cordes nues \[breakKeyIndex .. N−1\]. breakKeyIndex vaut par défaut mNumberOfBassKeys mais reste modifiable (le pont des basses n'est pas forcément la limite filées / nues) ; à valider en traçant ln B selon la touche. 0 = désactivé. Moins de 6 valeurs valides dans un segment : repli sur getExpectedInharmonicity(f1).
+- **1.3 B fin et Break** *(copie v2 + chemin partagé)* : par touche, recherche en deux étapes (balayage grossier puis optimisation fine) avec pondération des partiels par rapport signal/bruit. Cette partie est implémentée dans `fftanalyzer.cpp` (chemin partagé) et s'applique globalement, y compris au moteur historique (règle 3 amendée). Entre touches, ajustement robuste de ln B (Theil-Sen) en deux segments, cordes filées \[0 .. breakKeyIndex−1\] et cordes nues \[breakKeyIndex .. N−1\]. breakKeyIndex vaut par défaut mNumberOfBassKeys mais reste modifiable (le pont des basses n'est pas forcément la limite filées / nues) ; à valider en traçant ln B selon la touche. 0 = désactivé. Moins de 6 valeurs valides dans un segment : repli sur getExpectedInharmonicity(f1).
+  **Détails d'implémentation (V2.11) :**
+  - Politique par défaut `inharmonicityPolicy = "keep"` : conserver B mesuré, sauf B ≤ 0, outliers, ou f > 2250 Hz (où B mesuré n'est pas fiable).
+  - Détection automatique du Break (`detectBreakKey`) : recherche dans la fenêtre \[A4 − 36, A4 − 8\], seuil de saut 0.6 (calé sur les 4 pianos de référence), repli sur `mNumberOfBassKeys` si le saut est trop faible.
+  - Ajustement Theil-Sen du segment « cordes nues » à partir de `breakKeyIndex + 8` (marge pour éviter la transition).
+  - Seuil d'outlier dynamique autour du Break : `2.0 + 1.5 / (k − break + 1)` (élargi autour de la transition filées/nues).
+  - Vecteur séparé `mSmoothedInharmonicity` (utilisé uniquement par `ComputeInitialTuningCurve`) : lissage des écarts > 0.2 en ln à partir de `breakKeyIndex + 8`. Les B des touches (nettoyage, pics synthétiques) ne sont pas modifiés.
 - **1.4 improveHighFrequencyPeaks** *(copie v2)* : comparer (a) comportement actuel, (b) désactivé, (c) complément uniquement au-dessus de 5 kHz via max(mesuré, synthétique), sans jamais écraser les données réelles ni annuler A4. Choisir sur données.
 - **1.5 Échelle du mollificateur** *(copie v2)* : applyMollifier(key, scale, maxBassWidthCents), scale = 1 reproduit l'actuel. La largeur df = scale·(55/f + f/2000) est intrinsèquement décroissante avec la fréquence : le plafond maxBassWidthCents s'applique à toutes les fréquences mais ne mord que dans les graves (cap 50 cents : actif sous 44 Hz à scale=1, sous 62 Hz à scale=2, sous 150 Hz à scale=10 ; il ne toucherait l'aigu qu'au-delà de scale ≈ 100, hors domaine d'usage). Valeur à fixer sur données. Conserver le spectre avant mollification (voir 1.8).
 - **1.6 Coupure basse** *(copie v2)* : remplacer 5·ftom(f)/6 par ftom(5.0·f/6.0). À noter dans la non-régression.
@@ -97,6 +108,18 @@
 - **2.1 Point de rupture** : le champ « Index de la touche de rupture » existe déjà dans la feuille de piano (connecté à mNumberOfBassKeys, persisté dans le .ept, défaut 28). Deux lignes verticales visualisent la rupture, affichées si 0 < numberOfBassKeys < N : PlotsDialog (Qwt) : QwtPlotMarker VLine à numberOfBassKeys + getKeyOffset(). Conforme au CDC. TuningCurveGraph (GraphicsItem, role ROLE_BREAK_LINE) : visible pendant le calcul. Ajout pour le confort visuel.
 - **2.2 Audit de la pondération psychoacoustique (avant toute extension)** : déjà établi : conversion dBA (courbe voisine de 40 phones) et seuil dur I0 = 1e-7 appliqué sur un spectre normalisé par touche ; pas de renormalisation après SPLA, donc un poids relatif des touches implicite. Reste à confirmer dans convertToSPLA et initializeSPLAFilter qu'aucune autre correction fréquentielle n'existe. Pas d'égaliseur 6 bandes ni de nouvelle pondération tant que l'audit n'a pas montré qu'une fonction manque et que son effet n'est pas validé expérimentalement (piste préférable à un égaliseur : rendre le niveau de la courbe et le seuil paramétrables).
 - **2.3 Paramètres XML du plug-in** (entropyminimizerv2.xml) : budget de temps, nombre de cycles sans gain, poids de régularisation λ, fenêtre de recherche W, nombre de termes atténués au Break, calendrier multi-échelle, tolérance autour de la courbe initiale. Les constantes de la construction progressive (3.9) restent en dur dans le code.
+  **Paramètres XML de `entropyminimizerv2.xml` (V2.11) :**
+
+  | Paramètre | Type | Défaut | Plage | Rôle |
+  | --- | --- | --- | --- | --- |
+  | `accuracy` | list | `standard` | `low` / `standard` / `high` / `infinite` | Durée du calcul. |
+  | `seed` | int | `0` | 0-999999 | Graine du Monte-Carlo (0 = aléatoire). |
+  | `scale` | double | `1.0` | 0.1-10.0 | Échelle du mollificateur (1.0 = legacy). |
+  | `maxBassWidth` | double | `50.0` | 1.0-500.0 | Plafond de largeur dans les graves (cents). 500 est déjà très au-delà du besoin (~122 à A0). |
+  | `breakKeyIndex` | int | `0` | 0-127 | Index de la première touche des cordes nues (0 = auto : `numberOfBassKeys`). |
+  | `inharmonicityPolicy` | list | `keep` | `keep` / `replace` | `keep` = conserver B mesuré sauf B ≤ 0/outliers/f > 2250 Hz. `replace` = ancien comportement. |
+  | `highFrequencyPeaksPolicy` | list | `complement` | `complement` / `off` / `legacy` | Politique de renforcement des raies > 5 kHz. |
+  | `entropy` | double | `0` | (read-only) | Valeur courante de l'entropie (affichage). |
 - **2.4 Indicateur H_rec, H_courbe et double référentiel** :
   - **Bouton dans l'onglet Calcul (CalculationProgressGroup)** : placé à côté des boutons « Lancer le calcul » et « Info », il déclenche une évaluation statique instantanée sans lancer d'optimisation.
   - **Double référentiel de mesure** :
@@ -204,7 +227,7 @@
 - Fenêtre issue de la tolérance de l'ancien module suffisante pour l'octave centrale (réponse du journal) ?
 - breakKeyIndex : valeur par défaut mNumberOfBassKeys ou détection depuis les données ?
 - Format du journal : JSON ou CSV ?
-- libuv : retirable ou non (résultat de `git grep -nE 'uv.h|uv_|libuv'`) ? libuv conservé, utilisé par sharedlibrary.cpp pour le chargement des plug-ins ; pas de retrait. 
+- libuv : retirable ou non (résultat de `git grep -nE 'uv.h|uv_|libuv'`) ? libuv conservé, utilisé par sharedlibrary.cpp pour le chargement des plug-ins ; pas de retrait.
 
 ## 8. Historique des versions
 
@@ -216,10 +239,12 @@
 - **V2.8** : intégration de la revue du 1.5 bis (1.8) : spécification complète du cache spectrumcalculate, clarification de la portée du cap du mollificateur (1.5), dépendance de 3.5 au cache, risques .ept et portabilité du hash, double référentiel H_moteur / H_commun (2.4).
 - **V2.9** : ajout du point 1.9 (estimation spectrale de B depuis le PCM au scan, candidats haute résolution persistés sans conserver l'audio), décision d'extraire ces pics pour chaque nouveau scan quel que soit le moteur ultérieur, schéma XML distinct de `<peak>`, mise à jour du point 1.8 en cache mémoire uniquement et état du point 1.0 après activation de la correction multi-partiels.
 - **V2.10** : consolidation du point 1.9 avec le Patch 1.9.5 (`extractorVersion="2"`, plancher `0.005 * I_max`, bijection gloutonne « un pic, un rang », post-déduplication `±0.05 Hz` à la relecture XML) et mise à jour du point 1.11 après implémentation et validation terrain (`TakeCheckerWidget` dans `VolumeControlGroupBox`, régression linéaire robuste de Theil-Sen sur ±8 voisines cloisonnée au Break, seuils calibrés `0.15` / `0.25` sous `A4 + 7`, API d'overlay générique sur `KeyboardGraphicsView`).
+- **V2.11** : amendement de la règle 3 pour inclure 1.3 dans les exceptions globales (l'estimation de B par touche dans `estimateInharmonicity` s'applique aussi au moteur historique) ; détail de l'implémentation réelle du 1.3 (`inharmonicityPolicy = "keep"`, `detectBreakKey`, Theil-Sen, seuil d'outlier dynamique, `mSmoothedInharmonicity`) ; ajout du tableau des paramètres XML de `entropyminimizerv2.xml` au §2.3 avec correction de `maxBassWidth` (500 au lieu de 1e9).
 
 ## 9 — Amélioration à envisager
+
 - 9.1 Robustesse des valeurs d'inharmonicité B mesurées
-Il s'agit d'une amélioration complémentaire au point 1.3 : le point 1.3 construit une tendance robuste et extrapole les valeurs manquantes ; le point 9.1 utilise cette tendance pour repérer d'éventuelles mesures positives atypiques.
+  Il s'agit d'une amélioration complémentaire au point 1.3 : le point 1.3 construit une tendance robuste et extrapole les valeurs manquantes ; le point 9.1 utilise cette tendance pour repérer d'éventuelles mesures positives atypiques.
 - 9.2 — Évolution future : parallélisation multicœur
 
 **Objectif :** réduire le temps de calcul d'Entropy Piano Tuner en exploitant plusieurs cœurs du processeur, sans compromettre la précision, la reproductibilité ni le déterminisme des résultats.
@@ -318,8 +343,6 @@ Les étapes 13 à 15 sont ajoutées pour compléter la zone F3–F4. G4 (étape 
 | 14 | La♯2 | A#3 | 37 | −11 |
 
 Couvre les 13 notes de F3 à F4.
-
-
 
 ## Annexe B — Conservation en mémoire du spectre pré-mollification (1.8)
 

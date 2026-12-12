@@ -159,6 +159,7 @@ void EntropyMinimizer::handleMessage(MessagePtr m)
             if (keynumber>=0) if (f != mKeyboard[keynumber].getComputedFrequency())
             {
                 LogI ("Manual change of tuning curve during computation");
+                std::lock_guard<std::mutex> lock(mManualChangeMutex);
                 mRecalculateEntropy = true;
                 mRecalculateFrequency = f;
                 mRecalculateKey = keynumber;
@@ -398,6 +399,7 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
 
     // H_moteur reprend ces résultats cachés et ne refait que la mollification.
     // H_commun reste calculé depuis les spectres bruts selon sa chaîne dédiée.
+    bool evaluatorPreparedMoteur = false;
     {
         EntropyEvaluator evaluator(mPiano);
         EntropyEvaluator::Parameters evalParams;
@@ -428,6 +430,7 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         {
             mMoteurSpectra = evaluator.getMoteurSpectra();
             mCommunSpectra = evaluator.getCommunSpectra();
+            evaluatorPreparedMoteur = mMoteurSpectra.size() == static_cast<size_t>(mNumberOfKeys);
             LogI("EntropyMinimizerV2: H_moteur et H_commun préparés (%d touches)",
                 static_cast<int>(mCommunSpectra.size()));
         }
@@ -438,10 +441,16 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
     double maxBassWidth = mParameters->getDoubleParameter("maxBassWidth");
     LogD("EntropyMinimizerV2: mollifierScale = %f, maxBassWidth = %f",
         mollifierScale, maxBassWidth);
-    for (auto& key : mKeys)
+    for (int k = 0; k < mNumberOfKeys; ++k)
     {
-        AP.applyMollifier(key, mollifierScale, maxBassWidth);
-        showCalculationProgress(key, 0, 1);
+        if (evaluatorPreparedMoteur
+            && mMoteurSpectra[k].size() == Key::NumberOfBins) {
+            mKeys[k].getSpectrum() = mMoteurSpectra[k];
+        } else {
+            // Secours si la préparation de l'évaluateur n'a pas produit le spectre.
+            AP.applyMollifier(mKeys[k], mollifierScale, maxBassWidth);
+        }
+        showCalculationProgress(mKeys[k], 0, 1);
         if (cancelThread()) return false;
     }
 
@@ -949,16 +958,27 @@ void EntropyMinimizer::minimizeEntropy ()
         }
 
         // If external manual change of tuning curve reset entropy
-        if (mRecalculateEntropy)
+        bool recalculateEntropy = false;
+        int recalculateKey = -1;
+        double recalculateFrequency = 0.0;
         {
-            int manualpitch = getPitchET440(mRecalculateKey,mRecalculateFrequency);
-            LogI("NEW PITCH(%d) = %d.",mRecalculateKey,manualpitch);
-            modifySpectralComponent(mRecalculateKey,manualpitch);
+            std::lock_guard<std::mutex> lock(mManualChangeMutex);
+            if (mRecalculateEntropy) {
+                recalculateEntropy = true;
+                recalculateKey = mRecalculateKey;
+                recalculateFrequency = mRecalculateFrequency;
+                mRecalculateEntropy = false;
+                mRecalculateKey = -1;
+                mRecalculateFrequency = 0.0;
+            }
+        }
+        if (recalculateEntropy)
+        {
+            int manualpitch = getPitchET440(recalculateKey,recalculateFrequency);
+            LogI("NEW PITCH(%d) = %d.",recalculateKey,manualpitch);
+            modifySpectralComponent(recalculateKey,manualpitch);
             H = computeEntropy();
             LogI("RESET ENTROPY H = %lf.",H);
-            mRecalculateEntropy=false;
-            mRecalculateKey=-1;
-            mRecalculateFrequency=0;
         }
 
         // ********************************************************************

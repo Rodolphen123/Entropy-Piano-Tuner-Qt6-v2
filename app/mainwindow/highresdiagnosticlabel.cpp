@@ -102,6 +102,7 @@ void HighResDiagnosticLabel::handleMessage(MessagePtr m)
     {
     case Message::MSG_RECORDING_STARTED:
     case Message::MSG_PROJECT_FILE:
+    case Message::MSG_CLEAR_RECORDING:
         resetDisplay();
         break;
 

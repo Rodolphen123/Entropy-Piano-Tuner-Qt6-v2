@@ -55,7 +55,6 @@ public:
         double deltaBCritical = 0.45;
         double deltaBWarning = 0.25;
         int maxInharmonicityCheckSemitones = 17;
-        double highResDiff = 0.30;
     };
 
     static Thresholds loadThresholdsFromSettings();

@@ -22,12 +22,14 @@ MessageEntropyUpdate::MessageEntropyUpdate(double hRecMoteur,
     double hCourbeMoteur,
     double hRecCommun,
     double hCourbeCommun,
-    bool commonAvailable) :
+    bool commonAvailable, bool preparing, bool failed) :
     Message(Message::MSG_ENTROPY_UPDATE),
     mHRecMoteur(hRecMoteur),
     mHCourbeMoteur(hCourbeMoteur),
     mHRecCommun(hRecCommun),
     mHCourbeCommun(hCourbeCommun),
-    mCommonAvailable(commonAvailable)
+    mCommonAvailable(commonAvailable),
+    mPreparing(preparing),
+    mFailed(failed)
 {
 }

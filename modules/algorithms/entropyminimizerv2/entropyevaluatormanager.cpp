@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cstring>
 #include <utility>
+#include <thread>
 
 #include "core/system/log.h"
 #include "core/math/mathtools.h"
@@ -97,6 +98,12 @@ namespace entropyminimizerv2
         LogI("EntropyEvaluatorManager: created");
     }
 
+    EntropyEvaluatorManager::~EntropyEvaluatorManager()
+    {
+        if (mPreparationThread.joinable())
+            mPreparationThread.join();
+    }
+
     void EntropyEvaluatorManager::setParameters(const EntropyEvaluator::Parameters& p)
     {
         std::lock_guard<std::mutex> lock(mMutex);
@@ -104,7 +111,9 @@ namespace entropyminimizerv2
         mMoteurSpectra.clear();
         mCommunSpectra.clear();
         mPreparedInputSignatures.clear();
+        mAccumulatorsReady = false;
         mPrepared = false;
+        ++mPreparationGeneration;
     }
 
     void EntropyEvaluatorManager::setPreparedSpectra(
@@ -119,6 +128,9 @@ namespace entropyminimizerv2
             mPiano = &PianoManager::getSingletonPtr()->getPiano();
         mPreparedInputSignatures = mPrepared && mPiano
             ? pianoInputSignatures(*mPiano) : std::vector<std::uint64_t>{};
+        if (mPrepared)
+            initializeAccumulators();
+        mAccumulatorsReady = mPrepared;
     }
 
     //-----------------------------------------------------------------------------
@@ -138,6 +150,11 @@ namespace entropyminimizerv2
             mCommunSpectra.clear();
             mPreparedInputSignatures.clear();
             mPrepared = false;   // le Piano a changé, il faut repréparer
+            mAccumulatorsReady = false;
+            ++mPreparationGeneration;
+            mLastCurveShifts.clear();
+            mAccumulatorMoteur.clear();
+            mAccumulatorCommun.clear();
             LogI("EntropyEvaluatorManager: Piano mis à jour");
             break;
         }
@@ -158,6 +175,11 @@ namespace entropyminimizerv2
                 mCommunSpectra.clear();
                 mPreparedInputSignatures.clear();
                 mPrepared = false;
+                mAccumulatorsReady = false;
+                ++mPreparationGeneration;
+                mLastCurveShifts.clear();
+                mAccumulatorMoteur.clear();
+                mAccumulatorCommun.clear();
                 LogI("EntropyEvaluatorManager: cache invalide après changement des données acoustiques de la touche %d",
                     index);
             }
@@ -184,9 +206,64 @@ namespace entropyminimizerv2
     //                              evaluate
     //-----------------------------------------------------------------------------
 
+    void EntropyEvaluatorManager::addShiftedSpectrum(
+        Key::SpectrumType& accumulator, const Key::SpectrumType& spectrum,
+        int shift, double factor, bool moteur) const
+    {
+        const int lowerCutoff = 100;
+        const int upperCutoff = std::min(
+            Key::NumberOfBins - 100,
+            MathTools::roundToInteger(Key::FrequencyToRealIndex(
+                mPiano->getEqualTempFrequency(
+                    mPiano->getKeyboard().getNumberOfKeys() - 1, 0, 440) * 1.13)));
+        for (int m = 0; m < Key::NumberOfBins; ++m) {
+            const int src = m - shift;
+            if (src >= 0 && src < Key::NumberOfBins
+                && (!moteur || (src > lowerCutoff && src < upperCutoff)))
+                accumulator[m] += factor * spectrum[src];
+        }
+    }
+
+    void EntropyEvaluatorManager::initializeAccumulators()
+    {
+        const int N = mPiano->getKeyboard().getNumberOfKeys();
+        mAccumulatorMoteur.assign(Key::NumberOfBins, 0.0);
+        mAccumulatorCommun.assign(Key::NumberOfBins, 0.0);
+        Key::SpectrumType recMoteur(Key::NumberOfBins, 0.0);
+        Key::SpectrumType recCommun(Key::NumberOfBins, 0.0);
+        mLastCurveShifts.assign(N, 0);
+        for (int k = 0; k < N; ++k) {
+            addShiftedSpectrum(recMoteur, mMoteurSpectra[k], 0, 1.0, true);
+            addShiftedSpectrum(recCommun, mCommunSpectra[k], 0, 1.0, false);
+            const double et440 = 440.0 * std::pow(2.0,
+                (k - mPiano->getKeyboard().getKeyNumberOfA4()) / 12.0);
+            const double recorded = mPiano->getKey(k).getRecordedFrequency();
+            const double computed = mPiano->getKey(k).getComputedFrequency();
+            const int r = recorded > 0.0 ? MathTools::roundToInteger(
+                1200.0 * std::log(recorded / et440) / MathTools::LOG2) : 0;
+            const int c = computed > 0.0 ? MathTools::roundToInteger(
+                1200.0 * std::log(computed / et440) / MathTools::LOG2) : r;
+            mLastCurveShifts[k] = c - r;
+            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectra[k], c-r, 1.0, true);
+            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectra[k], c-r, 1.0, false);
+        }
+        MathTools::normalize(recMoteur);
+        MathTools::normalize(recCommun);
+        mHRecMoteur = MathTools::computeEntropy(recMoteur);
+        mHRecCommun = MathTools::computeEntropy(recCommun);
+    }
+
     void EntropyEvaluatorManager::evaluate()
     {
-        std::lock_guard<std::mutex> lock(mMutex);
+        bool joinPrevious = false;
+        {
+            std::lock_guard<std::mutex> guard(mMutex);
+            joinPrevious = !mPreparing && mPreparationThread.joinable();
+        }
+        if (joinPrevious)
+            mPreparationThread.join();
+
+        std::unique_lock<std::mutex> lock(mMutex);
         if (!mPiano)
         {
             mPiano = &PianoManager::getSingletonPtr()->getPiano();
@@ -202,31 +279,52 @@ namespace entropyminimizerv2
         // --- Préparation (une fois, ou après changement de Piano/paramètres) ---
         if (!mPrepared)
         {
-            EntropyEvaluator evaluator(*mPiano);
-            if (!evaluator.prepare(mParams))
-            {
-                LogW("EntropyEvaluatorManager::evaluate: prepare a échoué");
+            if (mPreparing)
                 return;
-            }
-            mMoteurSpectra = evaluator.getMoteurSpectra();
-            mCommunSpectra = evaluator.getCommunSpectra();
-            mPrepared = true;
-            mPreparedInputSignatures = pianoInputSignatures(*mPiano);
+            mPreparing = true;
+            const std::uint64_t generation = mPreparationGeneration;
+            Piano pianoSnapshot(*mPiano);
+            const auto params = mParams;
+            MessageHandler::send<MessageEntropyUpdate>(0.0, 0.0, 0.0, 0.0, false, true);
+            mPreparationThread = std::thread([this, generation, pianoSnapshot = std::move(pianoSnapshot), params]() mutable {
+                EntropyEvaluator evaluator(pianoSnapshot);
+                const bool ready = evaluator.prepare(params);
+                bool installed = false;
+                {
+                    std::lock_guard<std::mutex> guard(mMutex);
+                    mPreparing = false;
+                    if (ready && generation == mPreparationGeneration && mPiano) {
+                        mMoteurSpectra = evaluator.getMoteurSpectra();
+                        mCommunSpectra = evaluator.getCommunSpectra();
+                        mPrepared = true;
+                        mPreparedInputSignatures = pianoInputSignatures(pianoSnapshot);
+                        mAccumulatorsReady = false;
+                        installed = true;
+                    }
+                }
+                if (installed) {
+                    MessageHandler::send<MessageEvaluateEntropy>();
+                } else {
+                    MessageHandler::send<MessageEntropyUpdate>(0.0, 0.0, 0.0, 0.0, false, false, true);
+                }
+            });
+            lock.unlock();
+            return;
+        }
+
+        if (!mPiano)
+        {
+            LogW("EntropyEvaluatorManager::evaluate: pas de Piano");
+            return;
+        }
+
+        if (!mAccumulatorsReady) {
+            initializeAccumulators();
+            mAccumulatorsReady = true;
         }
 
         // --- Calcul de H_rec et H_courbe ---
         const int N = mPiano->getKeyboard().getNumberOfKeys();
-        const double highestFrequency =
-            mPiano->getEqualTempFrequency(N - 1, 0, 440) * 1.13;
-        const int lowerCutoff = 100;
-        const int upperCutoff = std::min(
-            Key::NumberOfBins - 100,
-            MathTools::roundToInteger(Key::FrequencyToRealIndex(highestFrequency)));
-
-        // Shift = courbe_pitch - recorded_pitch, par touche.
-        // On utilise les mêmes formules que EntropyMinimizer, mais sans
-        // dépendre de lui (le Piano contient recordedFrequency et
-        // computedFrequency).
         const int keyA4 = mPiano->getKeyboard().getKeyNumberOfA4();
         auto recordedPitch = [&](int k) -> int {
             double ET440 = 440.0 * std::pow(2.0, (k - keyA4) / 12.0);
@@ -241,39 +339,29 @@ namespace entropyminimizerv2
             return MathTools::roundToInteger(1200.0 * std::log(f / ET440) / MathTools::LOG2);
             };
 
-        auto entropie = [&](const std::vector<Key::SpectrumType>& spectra,
-            bool shiftZero, bool moteur) -> double
-            {
-                Key::SpectrumType acc(Key::NumberOfBins, 0.0);
-                for (int k = 0; k < N; ++k)
-                {
-                    int shift = shiftZero ? 0 : (computedPitch(k) - recordedPitch(k));
-                    const Key::SpectrumType& s = spectra[k];
-                    for (int m = 0; m < Key::NumberOfBins; ++m)
-                    {
-                        int src = m - shift;
-                        if (src >= 0 && src < Key::NumberOfBins)
-                        {
-                            // H_moteur applique les coupures de l'optimiseur
-                            // à l'indice source. H_commun conserve tous les bins.
-                            if (!moteur || (src > lowerCutoff && src < upperCutoff))
-                                acc[m] += s[src];
-                        }
-                    }
-                }
-                MathTools::normalize(acc);
-                return MathTools::computeEntropy(acc);
-            };
-
-        const double hRecMoteur = entropie(mMoteurSpectra, true, true);
-        const double hCourbeMoteur = entropie(mMoteurSpectra, false, true);
-        const double hRecCommun = entropie(mCommunSpectra, true, false);
-        const double hCourbeCommun = entropie(mCommunSpectra, false, false);
+        for (int k = 0; k < N; ++k) {
+            const int shift = computedPitch(k) - recordedPitch(k);
+            if (shift == mLastCurveShifts[k]) continue;
+            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectra[k], mLastCurveShifts[k], -1.0, true);
+            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectra[k], shift, 1.0, true);
+            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectra[k], mLastCurveShifts[k], -1.0, false);
+            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectra[k], shift, 1.0, false);
+            mLastCurveShifts[k] = shift;
+        }
+        Key::SpectrumType curveMoteur(mAccumulatorMoteur);
+        Key::SpectrumType curveCommun(mAccumulatorCommun);
+        MathTools::normalize(curveMoteur);
+        MathTools::normalize(curveCommun);
+        const double hRecMoteur = mHRecMoteur;
+        const double hRecCommun = mHRecCommun;
+        const double hCourbeMoteur = MathTools::computeEntropy(curveMoteur);
+        const double hCourbeCommun = MathTools::computeEntropy(curveCommun);
 
         LogI("EntropyEvaluatorManager: H_rec_moteur=%.6f H_courbe_moteur=%.6f "
             "H_rec_commun=%.6f H_courbe_commun=%.6f",
             hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun);
 
+        lock.unlock();
         MessageHandler::send<MessageEntropyUpdate>(
             hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun);
     }

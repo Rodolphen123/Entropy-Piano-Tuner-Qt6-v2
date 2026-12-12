@@ -24,6 +24,7 @@
 #define ENTROPYMINIMIZERV2_H
 
 #include "core/calculation/algorithmplugin.h"
+#include <mutex>
 
 /// Namespace for all entropy minimizer components
 ALGORITHM_H_START(entropyminimizerv2)
@@ -106,6 +107,7 @@ private:
     bool mRecalculateEntropy;           ///< Flag for entropy recalculation (after manual intervention by the user)
     int mRecalculateKey;                ///< Number of manually changed key
     double mRecalculateFrequency;       ///< Frequency of manually changed key
+    std::mutex mManualChangeMutex;      ///< Protects the pending manual curve update
 
     double getRecordedPitchET440(int keynumber);               ///< Get recorded pitch
     int    getRecordedPitchET440AsInt(int keynumber);          ///< Get recorded pitch

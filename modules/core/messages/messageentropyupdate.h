@@ -33,13 +33,17 @@ public:
         double hCourbeMoteur,
         double hRecCommun,
         double hCourbeCommun,
-        bool commonAvailable = true);
+        bool commonAvailable = true,
+        bool preparing = false,
+        bool failed = false);
 
     double getHRecMoteur()    const { return mHRecMoteur; }
     double getHCourbeMoteur() const { return mHCourbeMoteur; }
     double getHRecCommun()    const { return mHRecCommun; }
     double getHCourbeCommun() const { return mHCourbeCommun; }
     bool hasCommonValues() const { return mCommonAvailable; }
+    bool isPreparing() const { return mPreparing; }
+    bool hasFailed() const { return mFailed; }
 
     double getDeltaHMoteur()  const { return mHCourbeMoteur - mHRecMoteur; }
     double getDeltaHCommun()  const { return mHCourbeCommun - mHRecCommun; }
@@ -50,6 +54,8 @@ private:
     double mHRecCommun;
     double mHCourbeCommun;
     bool mCommonAvailable;
+    bool mPreparing;
+    bool mFailed;
 };
 
 typedef std::shared_ptr<MessageEntropyUpdate> MessageEntropyUpdatePtr;

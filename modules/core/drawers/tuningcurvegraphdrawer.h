@@ -69,7 +69,7 @@ private:
         ROLE_OVERPULL           = 0x20,     ///< Marker indicating overpull
         ROLE_BREAK_LINE = 0x40,     ///< V2 (2.1): break key index vertical line
 
-        ROLE_GLOBAL = ROLE_GRID,            ///< Union of all global markers
+        ROLE_GLOBAL = ROLE_GRID | ROLE_BREAK_LINE, ///< Union of all global markers
         ROLE_KEY_INDIVIDUAL = ROLE_INHARMONICITY | ROLE_RECORDED_FREQUENCY |
                               ROLE_COMPUTED_FREQUENCY | ROLE_TUNED_FREQUENCY
                                             ///< Union of all key-specific markers

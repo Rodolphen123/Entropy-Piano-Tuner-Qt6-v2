@@ -27,6 +27,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace entropyminimizerv2
@@ -58,18 +59,31 @@ namespace entropyminimizerv2
 
     private:
         EntropyEvaluatorManager();
-        ~EntropyEvaluatorManager() = default;
+        ~EntropyEvaluatorManager();
         EntropyEvaluatorManager(const EntropyEvaluatorManager&) = delete;
         EntropyEvaluatorManager& operator=(const EntropyEvaluatorManager&) = delete;
 
         void evaluate();
+        void initializeAccumulators();
+        void addShiftedSpectrum(Key::SpectrumType& accumulator,
+                                const Key::SpectrumType& spectrum,
+                                int shift, double factor, bool moteur) const;
 
         const Piano* mPiano = nullptr;
         EntropyEvaluator::Parameters mParams;
         std::vector<Key::SpectrumType> mMoteurSpectra;
         std::vector<Key::SpectrumType> mCommunSpectra;
         std::vector<std::uint64_t> mPreparedInputSignatures;
+        std::vector<int> mLastCurveShifts;
+        Key::SpectrumType mAccumulatorMoteur;
+        Key::SpectrumType mAccumulatorCommun;
+        double mHRecMoteur = 0.0;
+        double mHRecCommun = 0.0;
+        bool mAccumulatorsReady = false;
         bool mPrepared = false;
+        bool mPreparing = false;
+        std::uint64_t mPreparationGeneration = 0;
+        std::thread mPreparationThread;
         std::mutex mMutex;
     };
 

@@ -111,7 +111,6 @@ RecordingTakeChecker::Thresholds RecordingTakeChecker::loadThresholdsFromSetting
     t.deltaBCritical = settings.value("ui/diagnostics/thresholdDeltaBCritical", 0.45).toDouble();
     t.deltaBWarning = settings.value("ui/diagnostics/thresholdDeltaBWarning", 0.25).toDouble();
     t.maxInharmonicityCheckSemitones = settings.value("ui/diagnostics/maxInharmonicityCheckSemitones", 17).toInt();
-    t.highResDiff = settings.value("ui/diagnostics/thresholdHighResDiff", 0.30).toDouble();
 
     // Garde-fous d'inversion Warning / Critical
     if (t.qualityWarning < t.qualityCritical) {

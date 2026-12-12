@@ -386,7 +386,7 @@ namespace {
 ///////////////////////////////////////////////////////////////////////////////
 int AuditoryPreprocessing::detectBreakKey(int numberOfBassKeys, int keyNumberOfA4)
 {
-    int searchStart = 12;
+    int searchStart = std::max(0, keyNumberOfA4 - 36);
     int searchEnd   = keyNumberOfA4 - 8;
     if (searchEnd <= searchStart) searchEnd = searchStart + 1;
     if (searchEnd > mNumberOfKeys - 1) searchEnd = mNumberOfKeys - 1;
@@ -626,15 +626,9 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
 
         // -----------------------------------------------------------------
         // Politique 1 (keep) : conserver B sauf outlier ou B <= 0.
-        // Ordre B : on traite les B > 0 atypiques ET les B <= 0 de la même
-        // façon (remplacement par le fit). Les B remplis par le fit ne
-        // peuvent pas être détectés comme outliers (ils sont dans
-        // [fit/2 ; 2*fit] par construction).
         // -----------------------------------------------------------------
         if (mInharmonicityPolicy == 1)
         {
-            // Valeur de remplacement : fit sur cordes nues si valide,
-            // sinon getExpectedInharmonicity.
             auto replacementValue = [&]() -> double
                 {
                     const bool inSeg1 = (k < breakKeyIndex);
@@ -653,6 +647,7 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
                     {
                         const double f1_ = mPiano.getEqualTempFrequency(k, 0, 440);
                         BE = mPiano.getExpectedInharmonicity(f1_);
+                        ++nFallback;
                     }
 
                     return BE;
@@ -669,16 +664,12 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
             }
 
             // Cas 2 : B > 0 -> vérifier s'il est atypique.
-            // On utilise le fit du segment auquel appartient la touche :
-            // fit1 pour les cordes filées (< breakKeyIndex),
-            // fit2 pour les cordes nues   (>= breakKeyIndex).
             const bool inSeg1 = (k < breakKeyIndex);
             const bool haveFit = inSeg1 ? fit1 : fit2;
             const double aFit = inSeg1 ? a1 : a2;
             const double bFit = inSeg1 ? b1 : b2;
 
             // Au-dessus de 2250 Hz, les B mesurés ne sont pas fiables.
-            // On les remplace systématiquement par l'extrapolation.
             const double f1_ = mPiano.getEqualTempFrequency(k, 0, 440);
 
             if (f1_ > 2250.0)
@@ -699,7 +690,8 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
                     ? OUTLIER_FACTOR_BASE + OUTLIER_BREAK_BONUS / static_cast<double>(k - breakKeyIndex + 1)
                     : OUTLIER_FACTOR_BASE;
 
-                if (fitted > 0.0 && (B < fitted / dynamicThreshold || B > fitted * dynamicThreshold))
+                if (fitted > 0.0 && fitted <= 0.5
+                    && (B < fitted / dynamicThreshold || B > fitted * dynamicThreshold))
                 {
                     mKeys[k].setMeasuredInharmonicity(fitted);
                     ++nOutliers;
@@ -709,7 +701,6 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
                 }
             }
 
-            // B > 0 et dans l'intervalle [fit/2 ; 2*fit] -> conserver.
             ++nKept;
             continue;
         }
@@ -732,15 +723,18 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
         {
             const double f1_ = mPiano.getEqualTempFrequency(k, 0, 440);
             BE = mPiano.getExpectedInharmonicity(f1_);
+            ++nFallback;
         }
 
         if (!(BE > 0.0) or BE > 0.5)
         {
             const double f1_ = mPiano.getEqualTempFrequency(k, 0, 440);
             BE = mPiano.getExpectedInharmonicity(f1_);
+            ++nFallback;
         }
         mKeys[k].setMeasuredInharmonicity(BE);
     }
+
 
     LogI("extrapolateInharmonicity: policy=%d, kept=%d, replaced=%d, outliers=%d, fallback=%d",
         mInharmonicityPolicy, nKept, nReplaced, nOutliers, nFallback);

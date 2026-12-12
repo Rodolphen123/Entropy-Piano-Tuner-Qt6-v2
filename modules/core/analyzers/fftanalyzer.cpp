@@ -677,7 +677,6 @@ Key::HighResInharmonicityEstimate FFTAnalyzer::estimateHighResInharmonicity(
 
     return estimate; // <-- C'est ici que la fonction se termine normalement
 
-    return estimate;
 }
 
 

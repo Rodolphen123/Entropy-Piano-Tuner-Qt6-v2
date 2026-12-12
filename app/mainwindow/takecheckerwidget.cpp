@@ -98,6 +98,13 @@ void TakeCheckerWidget::handleMessage(MessagePtr m)
         refreshCheck();
         break;
     }
+    case Message::MSG_CLEAR_RECORDING:
+        if (mKeyboardView) {
+            mKeyboardView->clearKeyOverlays("take_checker");
+        }
+        mSummaryLabel->clear();
+        mSummaryLabel->setVisible(false);
+        break;
     case Message::MSG_KEY_DATA_CHANGED:
     case Message::MSG_FINAL_KEY:
         if (mCheckButton->isChecked() && mCurrentMode == MODE_RECORDING) {
@@ -117,10 +124,7 @@ void TakeCheckerWidget::refreshCheck()
         if (mKeyboardView) {
             mKeyboardView->clearKeyOverlays("take_checker");
         }
-        if (!mCheckButton->isChecked()) {
-            mSummaryLabel->clear();
-            mSummaryLabel->setVisible(false);
-        }
+        mSummaryLabel->setVisible(false);
         return;
     }
 

@@ -65,7 +65,6 @@ CORE_MESSAGE_SYSTEM_HEADERS = \
     messages/messagetuningdeviation.h \
     messages/messagekeydatachanged.h \
     messages/messagestroboscope.h \
-    messages/messagespectrumcalculate.h \
     messages/messageevaluateentropy.h \
     messages/messageentropyupdate.h
 

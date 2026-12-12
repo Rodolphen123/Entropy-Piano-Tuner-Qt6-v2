@@ -34,22 +34,30 @@ void AudioInterfaceForQt::reinitialize(int samplingRate, int channelCount,
   LogI("Audio reinitialize: requested rate=%d ch=%d, device='%s'",
       samplingRate, channelCount, deviceInfo.description().toStdString().c_str());
 
-  // Règle 3 : la clé audio/input/sampleformat vaut "auto" par défaut.
-   // "int16" restaire strictement le comportement legacy.
+  // Règle 3 : la clé audio/input/sampleformat vaut "auto" par défaut (Input uniquement).
+  // En mode Output, le synthétiseur génère du Int16 : on reste sur Int16 par défaut.
   QSettings s;
-  const QString fmt = s.value(mSettingsPrefix + "sampleformat", "auto").toString();
+  const QString defaultFmt = (mMode == AudioMode::Input) ? "auto" : "int16";
+  const QString fmt = s.value(mSettingsPrefix + "sampleformat", defaultFmt).toString();
+  if (mMode == AudioMode::Output && fmt != "int16") {
+      LogW("audio/output/sampleformat='%s' ignoré : Output forcé en Int16",
+          fmt.toStdString().c_str());
+  }
+
   auto supported = [&](QAudioFormat::SampleFormat f) {
       QAudioFormat probe = mFormat;
       probe.setSampleFormat(f);
       return deviceInfo.isFormatSupported(probe);
       };
   QAudioFormat::SampleFormat wanted = QAudioFormat::Int16;
-  if (fmt == "float")      wanted = QAudioFormat::Float;
-  else if (fmt == "int32") wanted = QAudioFormat::Int32;
-  else if (fmt == "auto") {
-      wanted = supported(QAudioFormat::Float) ? QAudioFormat::Float
-          : supported(QAudioFormat::Int32) ? QAudioFormat::Int32
-          : QAudioFormat::Int16;
+  if (mMode == AudioMode::Input) {
+      if (fmt == "float")      wanted = QAudioFormat::Float;
+      else if (fmt == "int32") wanted = QAudioFormat::Int32;
+      else if (fmt == "auto") {
+          wanted = supported(QAudioFormat::Float) ? QAudioFormat::Float
+              : supported(QAudioFormat::Int32) ? QAudioFormat::Int32
+              : QAudioFormat::Int16;
+      }
   }
   mFormat.setSampleFormat(wanted);
 
@@ -61,25 +69,40 @@ void AudioInterfaceForQt::reinitialize(int samplingRate, int channelCount,
       LogW("Raw audio format not supported by backend, trying to proceed anyway "
           "or use preferred.");
 
-      // V2 (audio 24/32 bits): on accepte Float, Int32 et Int16.
-      // UInt8 et autres formats non supportés sont rejetés.
-      auto isAcceptedFormat = [](QAudioFormat::SampleFormat f) {
+      // V2 (audio 24/32 bits): en Input on accepte Float, Int32 et Int16.
+      // En Output, seul Int16 est généré par le synthétiseur.
+      auto isAcceptedFormat = [mode = mMode](QAudioFormat::SampleFormat f) {
+          if (mode == AudioMode::Output) return f == QAudioFormat::Int16;
           return f == QAudioFormat::Float
               || f == QAudioFormat::Int32
               || f == QAudioFormat::Int16;
           };
 
-      // 1) Essayer le format préféré du device s'il est accepté.
+      // 1) Essayer le format préféré du device s'il est accepté et compatible en canaux.
       QAudioFormat preferred = deviceInfo.preferredFormat();
-      if (preferred.isValid() && isAcceptedFormat(preferred.sampleFormat())) {
-          LogW("Using preferred format: rate=%d, channels=%d, format=%d",
-              preferred.sampleRate(), preferred.channelCount(),
-              preferred.sampleFormat());
+      if (preferred.isValid()
+          && preferred.channelCount() == mFormat.channelCount()
+          && isAcceptedFormat(preferred.sampleFormat())) {
+          if (preferred.sampleRate() != mFormat.sampleRate()) {
+              LogW("Using preferred format: rate CHANGED from %d to %d, channels=%d, format=%d",
+                  mFormat.sampleRate(), preferred.sampleRate(),
+                  preferred.channelCount(), preferred.sampleFormat());
+          }
+          else {
+              LogW("Using preferred format: rate=%d, channels=%d, format=%d",
+                  preferred.sampleRate(), preferred.channelCount(),
+                  preferred.sampleFormat());
+          }
           mFormat = preferred;
       }
       else {
-          // 2) Repli explicite : Float, puis Int32, puis Int16.
-          for (auto f : { QAudioFormat::Float, QAudioFormat::Int32, QAudioFormat::Int16 }) {
+          // 2) Repli explicite : Float, puis Int32, puis Int16 (ou Int16 seul en Output).
+          const std::initializer_list<QAudioFormat::SampleFormat> candidates =
+              (mMode == AudioMode::Input)
+              ? std::initializer_list<QAudioFormat::SampleFormat>{ QAudioFormat::Float, QAudioFormat::Int32, QAudioFormat::Int16 }
+          : std::initializer_list<QAudioFormat::SampleFormat>{ QAudioFormat::Int16 };
+
+          for (auto f : candidates) {
               QAudioFormat probe = mFormat;
               probe.setSampleFormat(f);
               if (deviceInfo.isFormatSupported(probe)) {
@@ -93,9 +116,11 @@ void AudioInterfaceForQt::reinitialize(int samplingRate, int channelCount,
 
       if (!isAcceptedFormat(mFormat.sampleFormat())) {
           LogW("Sample format not supported (requires Float, Int32 or Int16). "
-              "QAudioSource may convert.");
+              "QAudioSource/Sink may convert.");
       }
   }
+
+
 
   QAudio::Error err = createDevice(mFormat, deviceInfo, bufferSizeMS);
   if (err != QAudio::NoError) {

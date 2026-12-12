@@ -12,10 +12,10 @@ HEADERS += entropyevaluator.h
 
 msvc {
     # /fp:precise est indispensable pour :
-    #   - l'immunité flottante du bucketing (round(Delta_k - phi)),
-    #   - la reproductibilité des tests de dérive à 1e-9,
-    #   - le comportement déterministe de llround().
-    # /fp:fast autorise des réassociations qui casseraient tout ça.
+    #   - l'immunitÃƒÆ’Ã‚Â© flottante du bucketing (round(Delta_k - phi)),
+    #   - la reproductibilitÃƒÆ’Ã‚Â© des tests de dÃƒÆ’Ã‚Â©rive ÃƒÆ’Ã‚Â  1e-9,
+    #   - le comportement dÃƒÆ’Ã‚Â©terministe de llround().
+    # /fp:fast autorise des rÃƒÆ’Ã‚Â©associations qui casseraient tout ÃƒÆ’Ã‚Â§a.
     QMAKE_CXXFLAGS -= /fp:fast -fp:fast
     QMAKE_CXXFLAGS_RELEASE -= /fp:fast -fp:fast
     QMAKE_CXXFLAGS_DEBUG -= /fp:fast -fp:fast
