@@ -12,10 +12,10 @@ HEADERS += entropyevaluator.h
 
 msvc {
     # /fp:precise est indispensable pour :
-    #   - l'immunitÃƒÆ’Ã‚Â© flottante du bucketing (round(Delta_k - phi)),
-    #   - la reproductibilitÃƒÆ’Ã‚Â© des tests de dÃƒÆ’Ã‚Â©rive ÃƒÆ’Ã‚Â  1e-9,
-    #   - le comportement dÃƒÆ’Ã‚Â©terministe de llround().
-    # /fp:fast autorise des rÃƒÆ’Ã‚Â©associations qui casseraient tout ÃƒÆ’Ã‚Â§a.
+    #   - l'immunitÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â© flottante du bucketing (round(Delta_k - phi)),
+    #   - la reproductibilitÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â© des tests de dÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©rive ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â  1e-9,
+    #   - le comportement dÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©terministe de llround().
+    # /fp:fast autorise des rÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â©associations qui casseraient tout ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â§a.
     QMAKE_CXXFLAGS -= /fp:fast -fp:fast
     QMAKE_CXXFLAGS_RELEASE -= /fp:fast -fp:fast
     QMAKE_CXXFLAGS_DEBUG -= /fp:fast -fp:fast

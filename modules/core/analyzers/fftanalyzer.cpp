@@ -1064,7 +1064,7 @@ double FFTAnalyzer::interpolatePeakPosition (const SpectrumType &spectrum, int m
 
 int FFTAnalyzer::findNearestKey (double f, double conertPitch, int numberOfKeys, int keyNumberOfA)
 {
-    EptAssert(conertPitch>390 or conertPitch<500,"Concert pitch unreasonable.");
+    EptAssert(conertPitch > 390 and conertPitch < 500, "Concert pitch unreasonable.");
     // Approximate distance in keys from A-440:
     double d = 17.3123*log(f / conertPitch);
     // Average stretch polynomial, giving the expected deviation in cents
@@ -1090,7 +1090,7 @@ int FFTAnalyzer::findNearestKey (double f, double conertPitch, int numberOfKeys,
 
 double FFTAnalyzer::estimateFrequency (int keynumber, double concertPitch, int keyNumberOfA)
 {
-    EptAssert(concertPitch>390 or concertPitch<500,"Concert pitch unreasonable.");
+    EptAssert(concertPitch > 390 and concertPitch < 500, "Concert pitch unreasonable.");
     // Distance in keys from A-440:
     double d = keynumber - keyNumberOfA;
     // Average stretch polynomial, giving the expected deviation in cents
