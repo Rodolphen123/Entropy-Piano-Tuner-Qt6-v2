@@ -21,6 +21,7 @@
 #include "core/piano/pianomanager.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <utility>
 #include <thread>
@@ -33,6 +34,7 @@
 #include "core/messages/messagekeydatachanged.h"
 #include "core/messages/messageevaluateentropy.h"
 #include "core/messages/messageentropyupdate.h"
+#include "auditorypreprocessing.h"
 
 namespace entropyminimizerv2
 {
@@ -110,6 +112,8 @@ namespace entropyminimizerv2
         mParams = p;
         mMoteurSpectra.clear();
         mCommunSpectra.clear();
+        mMoteurSpectraCalculate.clear();
+        mCommunSpectraCalculate.clear();
         mPreparedInputSignatures.clear();
         mAccumulatorsReady = false;
         mPrepared = false;
@@ -118,12 +122,18 @@ namespace entropyminimizerv2
 
     void EntropyEvaluatorManager::setPreparedSpectra(
         std::vector<Key::SpectrumType> moteur,
-        std::vector<Key::SpectrumType> commun)
+        std::vector<Key::SpectrumType> commun,
+        std::vector<Key::SpectrumType> moteurCalculate,
+        std::vector<Key::SpectrumType> communCalculate)
     {
         std::lock_guard<std::mutex> lock(mMutex);
         mMoteurSpectra = std::move(moteur);
         mCommunSpectra = std::move(commun);
-        mPrepared = !mMoteurSpectra.empty() && !mCommunSpectra.empty();
+        mMoteurSpectraCalculate = std::move(moteurCalculate);
+        mCommunSpectraCalculate = std::move(communCalculate);
+        mPrepared = !mMoteurSpectra.empty() && !mCommunSpectra.empty()
+            && mMoteurSpectraCalculate.size() == mMoteurSpectra.size()
+            && mCommunSpectraCalculate.size() == mCommunSpectra.size();
         if (mPrepared && !mPiano)
             mPiano = &PianoManager::getSingletonPtr()->getPiano();
         mPreparedInputSignatures = mPrepared && mPiano
@@ -148,6 +158,8 @@ namespace entropyminimizerv2
             mPiano = &mpf->getPiano();
             mMoteurSpectra.clear();
             mCommunSpectra.clear();
+            mMoteurSpectraCalculate.clear();
+            mCommunSpectraCalculate.clear();
             mPreparedInputSignatures.clear();
             mPrepared = false;   // le Piano a changé, il faut repréparer
             mAccumulatorsReady = false;
@@ -173,6 +185,8 @@ namespace entropyminimizerv2
                 // changements de courbe conservent les spectres préparés.
                 mMoteurSpectra.clear();
                 mCommunSpectra.clear();
+                mMoteurSpectraCalculate.clear();
+                mCommunSpectraCalculate.clear();
                 mPreparedInputSignatures.clear();
                 mPrepared = false;
                 mAccumulatorsReady = false;
@@ -208,7 +222,7 @@ namespace entropyminimizerv2
 
     void EntropyEvaluatorManager::addShiftedSpectrum(
         Key::SpectrumType& accumulator, const Key::SpectrumType& spectrum,
-        int shift, double factor, bool moteur) const
+        double shift, double factor, bool moteur) const
     {
         const int lowerCutoff = 100;
         const int upperCutoff = std::min(
@@ -216,12 +230,17 @@ namespace entropyminimizerv2
             MathTools::roundToInteger(Key::FrequencyToRealIndex(
                 mPiano->getEqualTempFrequency(
                     mPiano->getKeyboard().getNumberOfKeys() - 1, 0, 440) * 1.13)));
-        for (int m = 0; m < Key::NumberOfBins; ++m) {
-            const int src = m - shift;
-            if (src >= 0 && src < Key::NumberOfBins
-                && (!moteur || (src > lowerCutoff && src < upperCutoff)))
-                accumulator[m] += factor * spectrum[src];
-        }
+        int q = static_cast<int>(std::floor(shift));
+        double phi = shift - q;
+        if (phi >= 1.0 - 1e-12) { ++q; phi = 0.0; }
+        if (phi < 1e-12) phi = 0.0;
+        const auto shifted = AuditoryPreprocessing::computeShiftedMollifiedSpectrum(
+            spectrum, q, phi,
+            moteur ? mParams.mollifierScale : 1.0,
+            moteur ? mParams.maxBassWidth : 1e9);
+        for (int m = 0; m < Key::NumberOfBins; ++m)
+            if (!moteur || (m > lowerCutoff && m < upperCutoff))
+                accumulator[m] += factor * shifted[m];
     }
 
     void EntropyEvaluatorManager::initializeAccumulators()
@@ -233,19 +252,19 @@ namespace entropyminimizerv2
         Key::SpectrumType recCommun(Key::NumberOfBins, 0.0);
         mLastCurveShifts.assign(N, 0);
         for (int k = 0; k < N; ++k) {
-            addShiftedSpectrum(recMoteur, mMoteurSpectra[k], 0, 1.0, true);
-            addShiftedSpectrum(recCommun, mCommunSpectra[k], 0, 1.0, false);
+            addShiftedSpectrum(recMoteur, mMoteurSpectraCalculate[k], 0.0, 1.0, true);
+            addShiftedSpectrum(recCommun, mCommunSpectraCalculate[k], 0.0, 1.0, false);
             const double et440 = 440.0 * std::pow(2.0,
                 (k - mPiano->getKeyboard().getKeyNumberOfA4()) / 12.0);
             const double recorded = mPiano->getKey(k).getRecordedFrequency();
             const double computed = mPiano->getKey(k).getComputedFrequency();
-            const int r = recorded > 0.0 ? MathTools::roundToInteger(
-                1200.0 * std::log(recorded / et440) / MathTools::LOG2) : 0;
-            const int c = computed > 0.0 ? MathTools::roundToInteger(
-                1200.0 * std::log(computed / et440) / MathTools::LOG2) : r;
+            const double r = recorded > 0.0
+                ? 1200.0 * std::log(recorded / et440) / MathTools::LOG2 : 0.0;
+            const double c = computed > 0.0
+                ? 1200.0 * std::log(computed / et440) / MathTools::LOG2 : r;
             mLastCurveShifts[k] = c - r;
-            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectra[k], c-r, 1.0, true);
-            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectra[k], c-r, 1.0, false);
+            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectraCalculate[k], c-r, 1.0, true);
+            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectraCalculate[k], c-r, 1.0, false);
         }
         MathTools::normalize(recMoteur);
         MathTools::normalize(recCommun);
@@ -296,6 +315,8 @@ namespace entropyminimizerv2
                     if (ready && generation == mPreparationGeneration && mPiano) {
                         mMoteurSpectra = evaluator.getMoteurSpectra();
                         mCommunSpectra = evaluator.getCommunSpectra();
+                        mMoteurSpectraCalculate = evaluator.getMoteurSpectraCalculate();
+                        mCommunSpectraCalculate = evaluator.getCommunSpectraCalculate();
                         mPrepared = true;
                         mPreparedInputSignatures = pianoInputSignatures(pianoSnapshot);
                         mAccumulatorsReady = false;
@@ -326,26 +347,26 @@ namespace entropyminimizerv2
         // --- Calcul de H_rec et H_courbe ---
         const int N = mPiano->getKeyboard().getNumberOfKeys();
         const int keyA4 = mPiano->getKeyboard().getKeyNumberOfA4();
-        auto recordedPitch = [&](int k) -> int {
+        auto recordedPitch = [&](int k) -> double {
             double ET440 = 440.0 * std::pow(2.0, (k - keyA4) / 12.0);
             double f = mPiano->getKey(k).getRecordedFrequency();
             if (f <= 0) return 0;
-            return MathTools::roundToInteger(1200.0 * std::log(f / ET440) / MathTools::LOG2);
+            return 1200.0 * std::log(f / ET440) / MathTools::LOG2;
             };
-        auto computedPitch = [&](int k) -> int {
+        auto computedPitch = [&](int k) -> double {
             double ET440 = 440.0 * std::pow(2.0, (k - keyA4) / 12.0);
             double f = mPiano->getKey(k).getComputedFrequency();
             if (f <= 0) return recordedPitch(k);
-            return MathTools::roundToInteger(1200.0 * std::log(f / ET440) / MathTools::LOG2);
+            return 1200.0 * std::log(f / ET440) / MathTools::LOG2;
             };
 
         for (int k = 0; k < N; ++k) {
-            const int shift = computedPitch(k) - recordedPitch(k);
+            const double shift = computedPitch(k) - recordedPitch(k);
             if (shift == mLastCurveShifts[k]) continue;
-            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectra[k], mLastCurveShifts[k], -1.0, true);
-            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectra[k], shift, 1.0, true);
-            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectra[k], mLastCurveShifts[k], -1.0, false);
-            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectra[k], shift, 1.0, false);
+            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectraCalculate[k], mLastCurveShifts[k], -1.0, true);
+            addShiftedSpectrum(mAccumulatorMoteur, mMoteurSpectraCalculate[k], shift, 1.0, true);
+            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectraCalculate[k], mLastCurveShifts[k], -1.0, false);
+            addShiftedSpectrum(mAccumulatorCommun, mCommunSpectraCalculate[k], shift, 1.0, false);
             mLastCurveShifts[k] = shift;
         }
         Key::SpectrumType curveMoteur(mAccumulatorMoteur);

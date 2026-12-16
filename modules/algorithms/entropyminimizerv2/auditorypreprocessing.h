@@ -88,6 +88,14 @@ public:
     // sans copie de Key.
     void applyMollifier(SpectrumType& spectrum, double scale, double maxBassWidthCents);
 
+    // Apply the same gather mollifier at an exact fractional-cent shift.
+    // `source` must be the spectrum immediately before mollification.
+    static SpectrumType computeShiftedMollifiedSpectrum(const SpectrumType& source,
+        int integerShift, double fractionalShift, double scale, double maxBassWidthCents);
+    static std::vector<int> computeMollifierWidths(double scale, double maxBassWidthCents);
+    static SpectrumType computeShiftedMollifiedSpectrumWithWidths(const SpectrumType& source,
+        int integerShift, double fractionalShift, const std::vector<int>& widths);
+
     // V2 (2.4): surcharge de normalizeSpectrum sur un SpectrumType&,
     // pour la chaîne figée de H_commun.
     void normalizeSpectrum(SpectrumType& spectrum);

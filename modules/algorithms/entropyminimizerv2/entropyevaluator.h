@@ -84,14 +84,18 @@ public:
     // V2 (2.4): accès aux spectres prétraités, pour que EntropyMinimizer
     // puisse construire ses accumulateurs.
     const std::vector<Key::SpectrumType>& getMoteurSpectra() const { return mMoteurSpectra; }
+    const std::vector<Key::SpectrumType>& getMoteurSpectraCalculate() const { return mMoteurSpectraCalculate; }
     const std::vector<Key::SpectrumType>& getCommunSpectra() const { return mCommunSpectra; }
+    const std::vector<Key::SpectrumType>& getCommunSpectraCalculate() const { return mCommunSpectraCalculate; }
 
 private:
     const Piano &mPiano;
 
     // Spectres prétraités, un par touche.
     std::vector<Key::SpectrumType> mMoteurSpectra;   // chaîne v2 complète
+    std::vector<Key::SpectrumType> mMoteurSpectraCalculate; // avant mollification, pour 3.1
     std::vector<Key::SpectrumType> mCommunSpectra;   // chaîne figée 2.4
+    std::vector<Key::SpectrumType> mCommunSpectraCalculate; // avant mollification, pour 3.1
 
     // Cutoffs (mêmes que EntropyMinimizer, pour l'accumulateur).
     int mLowerCutoff = 100;

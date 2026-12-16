@@ -69,7 +69,6 @@ extern "C" ALGORITHM_PLUGIN_EXPORT void initializePlugin()
 EntropyMinimizer::EntropyMinimizer(const Piano &piano,
                                    const AlgorithmFactoryDescription &description) :
     Algorithm(piano, description),
-    mAccumulator(NumberOfBins),
     mPitch(mNumberOfKeys),
     mInitialPitch(mNumberOfKeys),
     mRecalculateEntropy(false),
@@ -429,7 +428,9 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         else
         {
             mMoteurSpectra = evaluator.getMoteurSpectra();
+            mMoteurSpectraCalculate = evaluator.getMoteurSpectraCalculate();
             mCommunSpectra = evaluator.getCommunSpectra();
+            mCommunSpectraCalculate = evaluator.getCommunSpectraCalculate();
             evaluatorPreparedMoteur = mMoteurSpectra.size() == static_cast<size_t>(mNumberOfKeys);
             LogI("EntropyMinimizerV2: H_moteur et H_commun préparés (%d touches)",
                 static_cast<int>(mCommunSpectra.size()));
@@ -468,6 +469,23 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
 #if CONFIG_ENABLE_XMGRACE
     for (int k=0; k < mNumberOfKeys; ++k) writeSpectrum(k,"final");
 #endif // CONFIG_ENABLE_XMGRACE
+
+    std::vector<const Key::SpectrumType*> bankSources;
+    bankSources.reserve(static_cast<size_t>(mNumberOfKeys));
+    mRecordedPitches.resize(static_cast<size_t>(mNumberOfKeys));
+    for (int k = 0; k < mNumberOfKeys; ++k)
+    {
+        bankSources.push_back(&mKeys[k].getSpectrumCalculate());
+        const double f = mKeys[k].getRecordedFrequency();
+        mRecordedPitches[static_cast<size_t>(k)] = f > 0.0 ? getRecordedPitchET440(k) : 0.0;
+    }
+    if (!mKeyShiftBank.build(bankSources, mRecordedPitches, mollifierScale, maxBassWidth))
+    {
+        LogW("EntropyMinimizerV2: impossible de construire KeyShiftBank");
+        return false;
+    }
+    mEntropyAccumulator.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
+    LogI("EntropyMinimizerV2: KeyShiftBank construit (%d touches, 10 phases)", mNumberOfKeys);
 
     showCalculationProgress(0);
     LogI("EntropyMinimizerV2: Stop auditory preprocessing");
@@ -518,7 +536,7 @@ void EntropyMinimizer::updateTuningcurve ()
 
 void EntropyMinimizer:: clear()
 {
-    mAccumulator.assign(NumberOfBins,0);
+    mEntropyAccumulator.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
     mPitch.assign(mNumberOfKeys,0);
     mInitialPitch.assign(mNumberOfKeys,0);
 }
@@ -534,12 +552,6 @@ void EntropyMinimizer:: clear()
 /// \param m : Index of the element to be returned.
 ///////////////////////////////////////////////////////////////////////////////
 
-double EntropyMinimizer::getElement (SpectrumType &spectrum, int m)
-{
-    return (m>mLowerCutoff and m<mUpperCutoff ? spectrum[m] : 0);
-}
-
-
 //-----------------------------------------------------------------------------
 //                     Add spectrum to the accumulator
 //-----------------------------------------------------------------------------
@@ -554,17 +566,13 @@ double EntropyMinimizer::getElement (SpectrumType &spectrum, int m)
 /// \param intensity : weight at wich the spectrum is added (+) or subtracted (-).
 ///////////////////////////////////////////////////////////////////////////////
 
-void EntropyMinimizer::addToAccumulator (SpectrumType &spectrum,
-                                         int shift, double intensity)
+void EntropyMinimizer::addToAccumulator(int keynumber, double pitch, double intensity)
 {
-    for (int m=0; m<NumberOfBins; ++m)
-    {
-        mAccumulator[m] += getElement(spectrum,m-shift) * intensity;
-        // Tiny negative values are possible and will be truncated here:
-        if (mAccumulator[m]<0 and mAccumulator[m]>-1E-10) mAccumulator[m] = 0;
-        // Larger negative values will lead to an exception
-        EptAssert(mAccumulator[m] >= 0,"negative intensities are inconsistent");
-    }
+    EptAssert(keynumber >= 0 && keynumber < mNumberOfKeys, "Range of parameter key");
+    int q = 0;
+    const auto& sparse = mKeyShiftBank.spectrumForPitch(keynumber, pitch,
+        mRecordedPitches[static_cast<size_t>(keynumber)], q);
+    mEntropyAccumulator.add(sparse, q, intensity);
 }
 
 
@@ -573,18 +581,12 @@ void EntropyMinimizer::addToAccumulator (SpectrumType &spectrum,
 //-----------------------------------------------------------------------------
 
 void EntropyMinimizer::modifySpectralComponent (int keynumber,
-                                                int pitch)
+                                                double pitch)
 {
     EptAssert(keynumber>=0 and keynumber<mNumberOfKeys,"Range of parameter key");
 
-    Key &key = mKeys[keynumber];
-    SpectrumType &spectrum = key.getSpectrum();
-    int  recorded_pitch  = getRecordedPitchET440AsInt(keynumber);
-    int    old_pitchdiff = mPitch[keynumber] - recorded_pitch;
-    int    new_pitchdiff = pitch             - recorded_pitch;
-
-    addToAccumulator(spectrum,old_pitchdiff,-1);
-    addToAccumulator(spectrum,new_pitchdiff,1);
+    addToAccumulator(keynumber, mPitch[keynumber], -1.0);
+    addToAccumulator(keynumber, pitch, 1.0);
     mPitch[keynumber] = pitch;
 }
 
@@ -595,16 +597,7 @@ void EntropyMinimizer::modifySpectralComponent (int keynumber,
 
 void EntropyMinimizer::setAllSpectralComponents ()
 {
-    mAccumulator.assign(NumberOfBins,0);
-    for (int k=0; k<mNumberOfKeys; ++k)
-    {
-        Key &key = mKeys[k];
-        SpectrumType spectrum = key.getSpectrum();
-        int  recorded_pitch  = getRecordedPitchET440AsInt(k);
-        int pitchdiff = mPitch[k] - recorded_pitch;
-
-        addToAccumulator(spectrum,pitchdiff,1);
-    }
+    (void)mEntropyAccumulator.rebuild(mKeyShiftBank, mPitch, mRecordedPitches);
 }
 
 //-----------------------------------------------------------------------------
@@ -616,14 +609,30 @@ void EntropyMinimizer::setAllSpectralComponentsCommun()
     mAccumulatorCommun.assign(NumberOfBins, 0);
     for (int k = 0; k < mNumberOfKeys; ++k)
     {
-        const SpectrumType& spectrum = mCommunSpectra[k];
-        int recorded_pitch = getRecordedPitchET440AsInt(k);
-        int pitchdiff = mPitch[k] - recorded_pitch;
+        const double delta = mPitch[k] - getRecordedPitchET440(k);
+        int q = static_cast<int>(std::floor(delta));
+        double phi = delta - q;
+        if (phi >= 1.0 - 1e-12) { ++q; phi = 0.0; }
+        if (phi < 1e-12) phi = 0.0;
+        SpectrumType spectrum;
+        if (mCommunSpectraCalculate.size() == static_cast<size_t>(mNumberOfKeys))
+            spectrum = AuditoryPreprocessing::computeShiftedMollifiedSpectrum(
+                mCommunSpectraCalculate[k], q, phi, 1.0, 1e9);
+        else
+        {
+            spectrum = mCommunSpectra[k];
+            SpectrumType translated(static_cast<size_t>(NumberOfBins), 0.0);
+            const int integerShift = static_cast<int>(std::llround(delta));
+            for (int m = 0; m < NumberOfBins; ++m)
+            {
+                const int src = m - integerShift;
+                if (src >= 0 && src < NumberOfBins) translated[m] = spectrum[src];
+            }
+            spectrum.swap(translated);
+        }
         for (int m = 0; m < NumberOfBins; ++m)
         {
-            const int src = m - pitchdiff;
-            if (src >= 0 && src < NumberOfBins)
-                mAccumulatorCommun[m] += spectrum[src];
+            mAccumulatorCommun[m] += spectrum[m];
         }
     }
 }
@@ -702,7 +711,7 @@ void EntropyMinimizer::ComputeInitialTuningCurve ()
     {
         msleep(20);
         mInitialPitch[k] = value;
-        mPitch[k] = MathTools::roundToInteger(value);
+        mPitch[k] = std::round(value * 10.0) / 10.0;
         updateTuningcurve(k);
         progress += 1.0 / mNumberOfKeys;
         showCalculationProgress(progress);
@@ -740,7 +749,7 @@ void EntropyMinimizer::ComputeInitialTuningCurve ()
         {
             const double Bk = mKeys[k].getMeasuredInharmonicity();
             LogI("DIAG ComputeInitial: key=%d B=%.6e cents2=%.3f cents4=%.3f "
-                "mInitialPitch=%.3f mPitch=%d tolerance=%d",
+                "mInitialPitch=%.3f mPitch=%.1f tolerance=%.3f",
                 k, Bk, cents(k, 2), cents(k, 4),
                 mInitialPitch[k], mPitch[k], getTolerance(k));
         }
@@ -762,7 +771,7 @@ void EntropyMinimizer::ComputeInitialTuningCurve ()
 /// \param keynumber : Number of the key
 ///////////////////////////////////////////////////////////////////////////////
 
-int EntropyMinimizer::getTolerance (int keynumber)
+double EntropyMinimizer::getTolerance (int keynumber)
 {
     const double toleranceA0 = 30;
     const double toleranceA2 = 15;
@@ -778,7 +787,7 @@ int EntropyMinimizer::getTolerance (int keynumber)
     const double a2 = (-19*toleranceA4+27*toleranceA6-8*toleranceA7)/5184.0;
     const double b2 = (5*toleranceA4-9*toleranceA6+4*toleranceA7)/62208.0;
     int dkey = keynumber - mKeyNumberOfA4;
-    return MathTools::roundToInteger(dkey<0 ? f(a1,b1,dkey) : f(a2,b2,dkey));
+    return dkey<0 ? f(a1,b1,dkey) : f(a2,b2,dkey);
 
 }
 
@@ -793,9 +802,7 @@ int EntropyMinimizer::getTolerance (int keynumber)
 
 double EntropyMinimizer::computeEntropy()
 {
-    SpectrumType copy(mAccumulator);            // get a local copy of the accumulator
-    MathTools::normalize(copy);                 // normalize it
-    return MathTools::computeEntropy(copy);     // return Shannon entropy
+    return mEntropyAccumulator.entropy();
 }
 
 //-----------------------------------------------------------------------------
@@ -821,7 +828,7 @@ double EntropyMinimizer::computeEntropy()
 
 void EntropyMinimizer::minimizeEntropy ()
 {
-    int cents=20; // even number which defines the width of the fluctuations
+    int cents=200; // tenths of a cent; retains the legacy +/-10-cent proposal width
 
     // Create random device for probabilistic seeding:
     std::random_device rd;
@@ -838,7 +845,7 @@ void EntropyMinimizer::minimizeEntropy ()
 
     // copy initial condition to the actual pitch
     for (int k=0; k<mNumberOfKeys; k++)
-        mPitch[k] = MathTools::roundToInteger(mInitialPitch[k]);
+        mPitch[k] = std::round(mInitialPitch[k] * 10.0) / 10.0;
     updateTuningcurve();
 
     setAllSpectralComponents();
@@ -846,7 +853,7 @@ void EntropyMinimizer::minimizeEntropy ()
     // ===== DIAGNOSTIC TEMPORAIRE : état avant Monte-Carlo =====
     #if CONFIG_ENABLE_XMGRACE
         for (int k = 60; k < mNumberOfKeys; ++k)
-            LogI("DIAG BeforeMC: key=%d mPitch=%d mInitialPitch=%.3f",
+            LogI("DIAG BeforeMC: key=%d mPitch=%.1f mInitialPitch=%.3f",
                 k, mPitch[k], mInitialPitch[k]);
     #endif
     // =========================================================
@@ -855,9 +862,9 @@ void EntropyMinimizer::minimizeEntropy ()
     // H_rec moteur est invariant pendant l'optimisation : on le calcule une
     // seule fois avant la boucle. H_commun sera calculé à la fin.
         {
-            std::vector<int> savePitch(mPitch);
+            std::vector<double> savePitch(mPitch);
             for (int k = 0; k < mNumberOfKeys; ++k)
-                mPitch[k] = getRecordedPitchET440AsInt(k);
+                mPitch[k] = getRecordedPitchET440(k);
             setAllSpectralComponents();
             mH_rec_moteur = computeEntropy();
             mPitch = savePitch;
@@ -907,9 +914,9 @@ void EntropyMinimizer::minimizeEntropy ()
 
         //output for testing
         //writeAccumulator("0-accumulator.dat");
-        //writeSpectrum(4,"tuned",mPitch[4]-getRecordedPitchET440AsInt(4));
-        //writeSpectrum(16,"tuned",mPitch[16]-getRecordedPitchET440AsInt(16));
-        //writeSpectrum(28,"tuned",mPitch[28]-getRecordedPitchET440AsInt(28));
+        //writeSpectrum(4,"tuned",mPitch[4]-getRecordedPitchET440(4));
+        //writeSpectrum(16,"tuned",mPitch[16]-getRecordedPitchET440(16));
+        //writeSpectrum(28,"tuned",mPitch[28]-getRecordedPitchET440(28));
     };
 
     double methodRatio = 1;
@@ -974,8 +981,8 @@ void EntropyMinimizer::minimizeEntropy ()
         }
         if (recalculateEntropy)
         {
-            int manualpitch = getPitchET440(recalculateKey,recalculateFrequency);
-            LogI("NEW PITCH(%d) = %d.",recalculateKey,manualpitch);
+            double manualpitch = getPitchET440(recalculateKey,recalculateFrequency);
+            LogI("NEW PITCH(%d) = %.3f.",recalculateKey,manualpitch);
             modifySpectralComponent(recalculateKey,manualpitch);
             H = computeEntropy();
             LogI("RESET ENTROPY H = %lf.",H);
@@ -993,27 +1000,48 @@ void EntropyMinimizer::minimizeEntropy ()
         if (probdist(generator)>methodRatio)
         // (a) Monte-Carlo step by changing the pitch of an individual key
         {
-            int oldpitch = mPitch[keynumber];
+            double oldpitch = mPitch[keynumber];
             double initialpitch =  mInitialPitch[keynumber];
             double tolerance = getTolerance(keynumber);
-            int newpitch;
-            do newpitch = oldpitch + binomial(generator)-cents/2;
+            double newpitch;
+            do newpitch = std::round((oldpitch + (binomial(generator)-cents/2) / 10.0) * 10.0) / 10.0;
             while (((fabs(oldpitch-initialpitch) < tolerance and
                      fabs(newpitch-initialpitch) > tolerance)
                      or newpitch == oldpitch)
                     and not terminateThread());
-            modifySpectralComponent(keynumber,newpitch);
-            double Hnew = computeEntropy();
-            // If new entropy is lower accept the update, otherwise restore old situation
-            if (Hnew < H) acceptUpdate (keynumber,Hnew);
-            else modifySpectralComponent(keynumber,oldpitch);
+
+            int oldShift = 0;
+            const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(keynumber, oldpitch,
+                mRecordedPitches[static_cast<size_t>(keynumber)], oldShift);
+            mEntropyAccumulator.remove(oldSpectrum, oldShift);
+
+            int newShift = 0;
+            const auto& newSpectrum = mKeyShiftBank.spectrumForPitch(keynumber, newpitch,
+                mRecordedPitches[static_cast<size_t>(keynumber)], newShift);
+            const double Hnew = mEntropyAccumulator.evaluateAddition(newSpectrum, newShift);
+            // Evaluate in read-only mode; only the winner is committed.
+            if (Hnew < H)
+            {
+                mEntropyAccumulator.add(newSpectrum, newShift);
+                mPitch[keynumber] = newpitch;
+                acceptUpdate(keynumber, Hnew);
+            }
+            else
+            {
+                // A non-grid old pitch and candidate share the scratch slot.
+                // Recreate the old sparse response before restoring it.
+                int restoreShift = 0;
+                const auto& restoreSpectrum = mKeyShiftBank.spectrumForPitch(
+                    keynumber, oldpitch, mRecordedPitches[static_cast<size_t>(keynumber)], restoreShift);
+                mEntropyAccumulator.add(restoreSpectrum, restoreShift);
+            }
         }
 
 
         else
         // (b) perform a Monte Carlo trial in which a whole section is moved by +/- 1.
         {
-            std::vector<int> savePitch(mPitch);
+            std::vector<double> savePitch(mPitch);
             int sign = (probdist(generator)<0.5 ? 1:-1);
             if (keynumber < mKeyNumberOfA4)
             {
@@ -1039,6 +1067,28 @@ void EntropyMinimizer::minimizeEntropy ()
                 setAllSpectralComponents();
             }
         }
+
+        // A complete key sweep is the numerical checkpoint for the
+        // differential accumulator. Rebuild from the committed curve and
+        // report the maximum bin error before replacing the old state.
+        if (attemptsCounter % static_cast<uint64_t>(mNumberOfKeys) == 0)
+        {
+            const auto drift = mEntropyAccumulator.rebuild(
+                mKeyShiftBank, mPitch, mRecordedPitches);
+            if (drift.relativeTAvailable)
+                LogD("IncrementalEntropyAccumulator drift: bins=%.3e, dT=%.3e, relT=%.3e after %llu attempts",
+                    drift.maxBinError, drift.absoluteTError, drift.relativeTError,
+                    static_cast<unsigned long long>(attemptsCounter));
+            else
+                LogD("IncrementalEntropyAccumulator drift: bins=%.3e, dT_abs=%.3e, relT unavailable after %llu attempts",
+                    drift.maxBinError, drift.absoluteTError,
+                    static_cast<unsigned long long>(attemptsCounter));
+            if (drift.maxBinError > 1e-9
+                || (drift.relativeTAvailable && drift.relativeTError > 1e-9)
+                || (!drift.relativeTAvailable && drift.absoluteTError > 1e-9))
+                LogW("IncrementalEntropyAccumulator drift exceeds 1e-9");
+            H = computeEntropy();
+        }
     }
 
     // H_commun est calculé une seule fois, après la fin de la boucle. Il
@@ -1046,9 +1096,9 @@ void EntropyMinimizer::minimizeEntropy ()
     // coupures propres à l'accumulateur moteur).
     if (!mCommunSpectra.empty())
     {
-        std::vector<int> savePitch(mPitch);
+        std::vector<double> savePitch(mPitch);
         for (int k = 0; k < mNumberOfKeys; ++k)
-            mPitch[k] = getRecordedPitchET440AsInt(k);
+            mPitch[k] = getRecordedPitchET440(k);
         setAllSpectralComponentsCommun();
         mH_rec_commun = computeEntropyCommun();
 
@@ -1065,12 +1115,13 @@ void EntropyMinimizer::minimizeEntropy ()
         // Le bouton Évaluer réutilisera exactement les spectres de cette
         // optimisation au lieu de les recalculer depuis le Piano source.
         EntropyEvaluatorManager::getInstance().setPreparedSpectra(
-            std::move(mMoteurSpectra), std::move(mCommunSpectra));
+            std::move(mMoteurSpectra), std::move(mCommunSpectra),
+            std::move(mMoteurSpectraCalculate), std::move(mCommunSpectraCalculate));
     }
 
     // ===== DIAGNOSTIC TEMPORAIRE : état après Monte-Carlo =====
     // for (int k = 60; k < mNumberOfKeys; ++k)
-    //    LogI("DIAG AfterMC: key=%d mPitch=%d mInitialPitch=%.3f",
+    //    LogI("DIAG AfterMC: key=%d mPitch=%.1f mInitialPitch=%.3f",
     //        k, mPitch[k], mInitialPitch[k]);
     // ========================================================
 
@@ -1098,12 +1149,6 @@ double EntropyMinimizer::getRecordedPitchET440(int keynumber)
     return 1200*log(frec/ET440)/MathTools::LOG2;
 }
 
-int EntropyMinimizer::getRecordedPitchET440AsInt(int keynumber)
-{
-    return MathTools::roundToInteger(getRecordedPitchET440(keynumber));
-}
-
-
 //-----------------------------------------------------------------------------
 //                     get computed pitch against ET 440
 //-----------------------------------------------------------------------------
@@ -1114,10 +1159,10 @@ int EntropyMinimizer::getRecordedPitchET440AsInt(int keynumber)
 /// \return Pitch in cents
 ///////////////////////////////////////////////////////////////////////////////
 
-int EntropyMinimizer::getPitchET440(int keynumber, double f)
+double EntropyMinimizer::getPitchET440(int keynumber, double f)
 {
     double ET440 = 440.0 * pow(2,1.0/12.0*(keynumber-mKeyNumberOfA4));
-    return MathTools::roundToInteger(1200*log(f/ET440)/MathTools::LOG2);
+    return 1200*log(f/ET440)/MathTools::LOG2;
 }
 
 
@@ -1132,7 +1177,7 @@ void EntropyMinimizer::writeAccumulator(std::string filename)
     std::ofstream os (filename);
     for (int m=0; m<NumberOfBins; ++m)
     {
-        os << Key::IndexToFrequency(m) << "\t" << mAccumulator[m] << std::endl;
+        os << Key::IndexToFrequency(m) << "\t" << mEntropyAccumulator.values()[m] << std::endl;
     }
     os.close();
 #else

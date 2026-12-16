@@ -29,6 +29,7 @@
 #include <iostream>
 #include <fstream>
 #include <cstdint>   // V2 (1.8): FNV-1a, pour std::uint64_t / std::uint8_t
+#include <cmath>
 
 #include "core/system/eptexception.h"
 #include "core/messages/messagehandler.h"
@@ -975,6 +976,70 @@ void AuditoryPreprocessing::applyMollifier(SpectrumType& spectrum,
         }
         if (norm > 0) spectrum[m] = sum / norm;
     }
+}
+
+// V2 (3.1): gather mollification at a sub-cent position. The integer
+// translation is applied after evaluating the fractional response, so the
+// kernel width remains tied to the same pre-translation target bin as V1.
+AuditoryPreprocessing::SpectrumType AuditoryPreprocessing::computeShiftedMollifiedSpectrum(
+    const SpectrumType& source, int integerShift, double fractionalShift,
+    double scale, double maxBassWidthCents)
+{
+    return computeShiftedMollifiedSpectrumWithWidths(source, integerShift,
+        fractionalShift, computeMollifierWidths(scale, maxBassWidthCents));
+}
+
+std::vector<int> AuditoryPreprocessing::computeMollifierWidths(
+    double scale, double maxBassWidthCents)
+{
+    const int M = static_cast<int>(Key::NumberOfBins);
+    const int cap = std::max(1, static_cast<int>(std::floor(maxBassWidthCents)));
+    std::vector<int> widths(static_cast<size_t>(M), 1);
+    for (int m0 = 0; m0 < M; ++m0)
+    {
+        const double f = Key::IndexToFrequency(m0);
+        const double df = scale * (55.0 / f + f / 2000.0);
+        int dm = MathTools::roundToInteger(Key::FrequencyToRealIndex(f + df)) - m0;
+        widths[static_cast<size_t>(m0)] = std::max(1, std::min(dm, cap));
+    }
+    return widths;
+}
+
+AuditoryPreprocessing::SpectrumType AuditoryPreprocessing::computeShiftedMollifiedSpectrumWithWidths(
+    const SpectrumType& source, int integerShift, double fractionalShift,
+    const std::vector<int>& widths)
+{
+    const int M = static_cast<int>(Key::NumberOfBins);
+    SpectrumType shifted(static_cast<size_t>(M), 0.0);
+    if (source.size() != static_cast<size_t>(M)
+        || widths.size() != static_cast<size_t>(M)) return shifted;
+
+    // Keep phi in [0, 1); snapping the floating-point representation of an
+    // exact integer prevents a spurious one-cent carry at bucket boundaries.
+    double phi = fractionalShift - std::floor(fractionalShift);
+    if (phi >= 1.0 - 1e-12 || phi < 1e-12) phi = 0.0;
+    for (int m0 = 0; m0 < M; ++m0)
+    {
+        const int target = m0 + integerShift;
+        if (target < 0 || target >= M) continue;
+
+        const int dm = widths[static_cast<size_t>(m0)];
+
+        const int leftExtension = phi > 0.0 ? 1 : 0;
+        const int first = std::max(1, m0 - 3 * dm - leftExtension);
+        const int last = std::min(M - 1, m0 + 3 * dm);
+        double sum = 0.0;
+        double norm = 0.0;
+        for (int ms = first; ms <= last; ++ms)
+        {
+            const double distance = ms - m0 + phi;
+            const double weight = std::exp(-(distance * distance) / (dm * dm));
+            norm += weight;
+            sum += source[static_cast<size_t>(ms)] * weight;
+        }
+        if (norm > 0.0) shifted[static_cast<size_t>(target)] = sum / norm;
+    }
+    return shifted;
 }
 
 // V2 (1.5): version Key&, qui appelle la surcharge SpectrumType&.

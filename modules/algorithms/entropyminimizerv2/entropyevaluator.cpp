@@ -96,6 +96,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
         AP.initializeSPLAFilter();
 
         mCommunSpectra.resize(N);
+        mCommunSpectraCalculate.resize(N);
         for (int k = 0; k < N; ++k)
         {
             if (rawSpectra && (rawSpectra->size() != static_cast<size_t>(N)
@@ -109,6 +110,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
             AP.normalizeSpectrum(s);
             AP.convertToSPLA(s);
             AP.normalizeSpectrum(s);
+            mCommunSpectraCalculate[k] = s;
             AP.applyMollifier(s, 1.0, 1e9);
             mCommunSpectra[k] = std::move(s);
         }
@@ -122,6 +124,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
     // touches pour l'évaluation 2.4.
     // ----------------------------------------------------------------
     {
+        mMoteurSpectraCalculate.resize(N);
         if (spectrumCalculate && spectrumCalculate->size() != static_cast<size_t>(N))
         {
             LogW("EntropyEvaluator::prepare: nombre de spectres moteur invalide");
@@ -136,6 +139,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
                     LogW("EntropyEvaluator::prepare: taille de spectrumcalculate invalide (touche %d)", k);
                     return false;
                 }
+                mMoteurSpectraCalculate[k] = (*spectrumCalculate)[k];
                 localPiano.getKey(k).getSpectrum() = (*spectrumCalculate)[k];
                 AP.applyMollifier(localPiano.getKey(k), params.mollifierScale, params.maxBassWidth);
             }
@@ -153,6 +157,8 @@ bool EntropyEvaluator::prepare(const Parameters &params,
             AP.initializeSPLAFilter();
             for (int k = 0; k < N; ++k) AP.convertToSPLA(localPiano.getKey(k).getSpectrum());
             AP.improveHighFrequencyPeaks();
+            for (int k = 0; k < N; ++k)
+                mMoteurSpectraCalculate[k] = localPiano.getKey(k).getSpectrum();
             for (int k = 0; k < N; ++k)
                 AP.applyMollifier(localPiano.getKey(k), params.mollifierScale, params.maxBassWidth);
         }

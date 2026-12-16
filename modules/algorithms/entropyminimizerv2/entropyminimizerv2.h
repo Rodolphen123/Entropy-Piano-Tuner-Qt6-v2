@@ -24,6 +24,7 @@
 #define ENTROPYMINIMIZERV2_H
 
 #include "core/calculation/algorithmplugin.h"
+#include "incrementalentropyaccumulator.h"
 #include <mutex>
 
 /// Namespace for all entropy minimizer components
@@ -35,11 +36,9 @@ ALGORITHM_H_START(entropyminimizerv2)
 /// This class is at the center of the entropy piano tuner, i.e. it carries
 /// out the actual tuning procedure.
 ///
-/// The most important member variable is the mAccumulator, where the spectra
-/// are added up. The purpose of the accumulator is to save time. Instead of
-/// computing the sum of all spectra after each Monte Carlo step again, we
-/// simply subtract the previous and add the new spectrum of the modified
-/// key alone.
+/// The incremental entropy accumulator stores the spectrum sum and its two
+/// sufficient statistics. Sparse key spectra allow pitch trials to update
+/// only the bins affected by the modified key.
 ///////////////////////////////////////////////////////////////////////////////
 
 
@@ -74,24 +73,27 @@ private:
     void updateTuningcurve (int keynumber);
     void updateTuningcurve ();
     void clear();
-    double getElement(SpectrumType &spectrum, int m);
-    void addToAccumulator (SpectrumType &spectrum, int shift, double intensity);
-    void modifySpectralComponent (int key, int pitch);
+    void addToAccumulator (int keynumber, double pitch, double intensity);
+    void modifySpectralComponent (int key, double pitch);
     void setAllSpectralComponents();
     void addReferenceSpectrum (double intensity);
-    int  getTolerance (int keynumber);
+    double getTolerance (int keynumber);
 
     double computeEntropy();
 
 private:
-    SpectrumType mAccumulator;          ///< Accumulator holding the sum of all spectra
-    std::vector<int> mPitch;            ///< Vector of pitches (in cents)
+    KeyShiftBank mKeyShiftBank;
+    IncrementalEntropyAccumulator mEntropyAccumulator;
+    std::vector<double> mRecordedPitches;
+    std::vector<double> mPitch;         ///< ET440 pitches in cents, optimized on a 0.1-cent grid
     std::vector<double>mInitialPitch;   ///< Vector of initial pitches
     std::vector<double>mBForCurve;      ///< Smoothed inharmonicity, used only for the initial tuning curve (V2 1.3)
 
     // V2 (2.4): évaluateur d'entropie (H_moteur et H_commun).
     std::vector<Key::SpectrumType> mMoteurSpectra;   // copie locale
+    std::vector<Key::SpectrumType> mMoteurSpectraCalculate; // avant mollification, moteur
     std::vector<Key::SpectrumType> mCommunSpectra;   // copie locale
+    std::vector<Key::SpectrumType> mCommunSpectraCalculate; // avant mollification, référentiel commun
     SpectrumType mAccumulatorCommun;                  // accumulateur H_commun
     double mH_rec_moteur = 0.0;
     double mH_rec_commun = 0.0;
@@ -110,8 +112,7 @@ private:
     std::mutex mManualChangeMutex;      ///< Protects the pending manual curve update
 
     double getRecordedPitchET440(int keynumber);               ///< Get recorded pitch
-    int    getRecordedPitchET440AsInt(int keynumber);          ///< Get recorded pitch
-    int getPitchET440(int keynumber, double f);                ///< Get pitch from frequ
+    double getPitchET440(int keynumber, double f);              ///< Fractional pitch from frequency
 
 protected:
     // only for development:

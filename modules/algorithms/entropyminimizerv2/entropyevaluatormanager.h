@@ -55,7 +55,9 @@ namespace entropyminimizerv2
         // Paramètres de prétraitement (mis à jour depuis le XML si besoin).
         void setParameters(const EntropyEvaluator::Parameters& p);
         void setPreparedSpectra(std::vector<Key::SpectrumType> moteur,
-                                std::vector<Key::SpectrumType> commun);
+                                std::vector<Key::SpectrumType> commun,
+                                std::vector<Key::SpectrumType> moteurCalculate,
+                                std::vector<Key::SpectrumType> communCalculate);
 
     private:
         EntropyEvaluatorManager();
@@ -67,14 +69,16 @@ namespace entropyminimizerv2
         void initializeAccumulators();
         void addShiftedSpectrum(Key::SpectrumType& accumulator,
                                 const Key::SpectrumType& spectrum,
-                                int shift, double factor, bool moteur) const;
+                                double shift, double factor, bool moteur) const;
 
         const Piano* mPiano = nullptr;
         EntropyEvaluator::Parameters mParams;
         std::vector<Key::SpectrumType> mMoteurSpectra;
         std::vector<Key::SpectrumType> mCommunSpectra;
+        std::vector<Key::SpectrumType> mMoteurSpectraCalculate;
+        std::vector<Key::SpectrumType> mCommunSpectraCalculate;
         std::vector<std::uint64_t> mPreparedInputSignatures;
-        std::vector<int> mLastCurveShifts;
+        std::vector<double> mLastCurveShifts;
         Key::SpectrumType mAccumulatorMoteur;
         Key::SpectrumType mAccumulatorCommun;
         double mHRecMoteur = 0.0;
