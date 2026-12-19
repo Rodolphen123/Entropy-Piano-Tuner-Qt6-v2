@@ -1076,13 +1076,17 @@ void EntropyMinimizer::minimizeEntropy ()
             const auto drift = mEntropyAccumulator.rebuild(
                 mKeyShiftBank, mPitch, mRecordedPitches);
             if (drift.relativeTAvailable)
+            {
                 LogD("IncrementalEntropyAccumulator drift: bins=%.3e, dT=%.3e, relT=%.3e after %llu attempts",
                     drift.maxBinError, drift.absoluteTError, drift.relativeTError,
                     static_cast<unsigned long long>(attemptsCounter));
+            }
             else
+            {
                 LogD("IncrementalEntropyAccumulator drift: bins=%.3e, dT_abs=%.3e, relT unavailable after %llu attempts",
                     drift.maxBinError, drift.absoluteTError,
                     static_cast<unsigned long long>(attemptsCounter));
+            }
             if (drift.maxBinError > 1e-9
                 || (drift.relativeTAvailable && drift.relativeTError > 1e-9)
                 || (!drift.relativeTAvailable && drift.absoluteTError > 1e-9))
