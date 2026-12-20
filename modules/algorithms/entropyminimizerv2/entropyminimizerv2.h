@@ -25,7 +25,9 @@
 
 #include "core/calculation/algorithmplugin.h"
 #include "incrementalentropyaccumulator.h"
+#include <chrono>
 #include <mutex>
+#include <string>
 
 /// Namespace for all entropy minimizer components
 ALGORITHM_H_START(entropyminimizerv2)
@@ -57,6 +59,56 @@ private:
 
     void ComputeInitialTuningCurve ();
     void minimizeEntropy ();
+    void minimizeEntropyDeterministic();
+
+    struct CandidateResult
+    {
+        struct ConstructionStage
+        {
+            std::string id;
+            int activeKeyCount = 0;
+            double entropyBefore = 0.0;
+            double entropyAfter = 0.0;
+            double curvatureBefore = 0.0;
+            double curvatureAfter = 0.0;
+            double elapsedSeconds = 0.0;
+            bool completed = false;
+            std::vector<double> lambdaPasses;
+        };
+
+        std::string id;
+        std::vector<double> pitches;
+        std::vector<double> seedPitches;
+        std::vector<int> constructionOrder;
+        std::vector<ConstructionStage> constructionStages;
+        double initialEntropy = 0.0;
+        double entropy = 0.0;
+        double commonEntropy = 0.0;
+        double curvature = 0.0;
+        double objective = 0.0;
+        double constructionSeconds = 0.0;
+        double elapsedSeconds = 0.0;
+        bool evaluated = false;
+        bool completed = false;
+        std::vector<double> lambdaPasses;
+        std::vector<double> entropyByPass;
+        std::vector<double> curvatureByPass;
+    };
+
+    double computeCurvaturePenalty(const std::vector<double>& pitches,
+        const std::vector<unsigned char>& active) const;
+    void rebuildAccumulatorFor(const std::vector<double>& pitches,
+        const std::vector<unsigned char>& active);
+    bool optimizePass(std::vector<double>& pitches,
+        const std::vector<unsigned char>& active, double lambda, double windowCents,
+        int maxNoGainCycles, std::chrono::steady_clock::time_point deadline,
+        double& entropy, double& curvature);
+    bool generateCandidateSeeds(std::vector<CandidateResult>& candidates,
+        const std::vector<double>& lambdaSchedule, double windowCents,
+        int maxNoGainCycles, std::chrono::steady_clock::time_point deadline);
+    void writeRunLog(const std::vector<CandidateResult>& candidates,
+        const std::string& selectedCandidate, double totalSeconds,
+        const std::string& stopStatus, bool commonEntropyAvailable);
 
     using SpectrumType = Key::SpectrumType;
     using Keys = Keyboard::Keys;

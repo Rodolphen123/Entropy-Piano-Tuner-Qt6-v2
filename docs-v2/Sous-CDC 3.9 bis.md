@@ -119,6 +119,7 @@ Progression note par note sur grille `0,1` cent vers l'aigu (`k = k_A4 − 3 …
    - **Vers le grave :** compromis pondéré entre `2:1` (`+0,20 BPS`, plancher `≥ +0,02 BPS`), `4:2` (`+0,25 BPS`) et `6:3` (`+0,25 BPS`, poids renforcé sous `k_A4 − 30`).
 2. **Cohérence quinte / quarte :**
    - Quinte `(k−7, k)` (`3:2`) légèrement serrée (`−0,50` à `−0,65 BPS`) et quarte `(k−5, k)` (`4:3`) légèrement élargie (`+0,50` à `+0,65 BPS`) dans la plage `[k_A4 − 32 ; k_A4 + 14]`.
+   - Pour rendre ces plages déterministes sans fixer une cible unique arbitraire, ajouter au coût le carré de la distance à l'intervalle BPS autorisé : nul à l'intérieur de la plage, distance au bord le plus proche à l'extérieur. Les poids sont uniformes (`1,0`). Les planchers d'octave restent des contraintes dures.
 3. **Progression des sixtes :**
    - Sixte majeure `(k−9, k)` (`5:3`) au moins `+0,15 BPS` plus rapide que `(k−10, k−1)` jusqu'à `k ≤ k_A4 + 10`.
 
