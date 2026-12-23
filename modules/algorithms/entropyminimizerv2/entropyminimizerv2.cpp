@@ -37,6 +37,7 @@
 #include <functional>
 #include <limits>
 #include <set>
+#include <utility>
 #include <chrono>
 #include <cctype>
 #include <cmath>
@@ -1266,7 +1267,7 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
 {
     if (mNumberOfKeys <= 0 || mKeyNumberOfA4 < 0 || mKeyNumberOfA4 >= mNumberOfKeys)
         return false;
-    LogI("Building candidate seeds: C0, C1, C2, C3");
+    LogI("Building candidate seeds: C0, C1, C2, C3, C3pc, C2pc");
     const TraditionalCandidateConfig config;
     const double gridScale = 1.0 / config.gridCents;
     const auto snap = [&config](double value)
@@ -1647,9 +1648,142 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
         return true;
     };
 
+    auto appendPitchClassCandidate = [&](const CandidateResult& partition, const std::string& family,
+        const std::vector<std::pair<const char*, int>>& pitchClasses)
+    {
+        const auto candidateStart = std::chrono::steady_clock::now();
+        CandidateResult candidate = partition;
+        candidate.id = family;
+
+        std::vector<unsigned char> placed(static_cast<size_t>(mNumberOfKeys), 0);
+        for (int key : partition.constructionOrder)
+        {
+            if (key >= 0 && key < mNumberOfKeys)
+                placed[static_cast<size_t>(key)] = 1;
+        }
+        placed[static_cast<size_t>(a4)] = 1;
+
+        LogD("Candidate %s cumulative pitch-class construction started; fixed partition keys=%zu",
+            family.c_str(), static_cast<size_t>(std::count(placed.begin(), placed.end(), 1)));
+        for (const auto& pitchClass : pitchClasses)
+        {
+            if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
+
+            std::vector<int> keys;
+            for (int key = 0; key < mNumberOfKeys; ++key)
+            {
+                int remainder = (key - a4 - pitchClass.second) % 12;
+                if (remainder < 0) remainder += 12;
+                if (remainder == 0 && !placed[static_cast<size_t>(key)])
+                    keys.push_back(key);
+            }
+            if (keys.empty()) continue;
+
+            std::vector<unsigned char> active = placed;
+            for (int key : keys) active[static_cast<size_t>(key)] = 1;
+            rebuildAccumulatorFor(candidate.pitches, active);
+
+            CandidateResult::ConstructionStage stage;
+            stage.id = std::string("pc-") + pitchClass.first;
+            stage.activeKeyCount = static_cast<int>(std::count(active.begin(), active.end(), 1));
+            stage.entropyBefore = mEntropyAccumulator.entropy();
+            stage.curvatureBefore = computeCurvaturePenalty(candidate.pitches, active);
+            const auto stageStart = std::chrono::steady_clock::now();
+
+            // Optimize only the current pitch class. Previously placed classes
+            // and the BPS partition contribute to H but remain fixed; later
+            // classes do not contribute until their turn.
+            for (;;)
+            {
+                if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
+                bool changed = false;
+                for (int key : keys)
+                {
+                    if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
+                    const size_t index = static_cast<size_t>(key);
+                    const double oldPitch = candidate.pitches[index];
+                    const double oldEntropy = mEntropyAccumulator.entropy();
+                    int oldShift = 0;
+                    const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(
+                        key, oldPitch, mRecordedPitches[index], oldShift);
+                    mEntropyAccumulator.remove(oldSpectrum, oldShift);
+
+                    double bestPitch = oldPitch;
+                    double bestEntropy = oldEntropy;
+                    const double lower = mInitialPitch[index] - getTolerance(key);
+                    const double upper = mInitialPitch[index] + getTolerance(key);
+                    const long long first = static_cast<long long>(std::ceil(lower * 10.0 - 1e-8));
+                    const long long last = static_cast<long long>(std::floor(upper * 10.0 + 1e-8));
+                    for (long long grid = first; grid <= last; ++grid)
+                    {
+                        if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
+                        const double value = 0.1 * static_cast<double>(grid);
+                        int shift = 0;
+                        const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+                            key, value, mRecordedPitches[index], shift);
+                        const double entropy = mEntropyAccumulator.evaluateAddition(spectrum, shift);
+                        if (entropy < bestEntropy - 1e-10
+                            || (std::abs(entropy - bestEntropy) <= 1e-12 && value < bestPitch))
+                        {
+                            bestPitch = value;
+                            bestEntropy = entropy;
+                        }
+                    }
+
+                    int committedShift = 0;
+                    const auto& committedSpectrum = mKeyShiftBank.spectrumForPitch(
+                        key, bestPitch, mRecordedPitches[index], committedShift);
+                    mEntropyAccumulator.add(committedSpectrum, committedShift);
+                    if (bestPitch != oldPitch)
+                    {
+                        candidate.pitches[index] = bestPitch;
+                        changed = true;
+                    }
+                    if (progressTick) progressTick();
+                }
+
+                rebuildAccumulatorFor(candidate.pitches, active);
+                if (!changed) break;
+            }
+
+            stage.entropyAfter = mEntropyAccumulator.entropy();
+            stage.curvatureAfter = computeCurvaturePenalty(candidate.pitches, active);
+            stage.elapsedSeconds = std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - stageStart).count();
+            stage.completed = true;
+            candidate.constructionStages.push_back(stage);
+            for (int key : keys)
+            {
+                placed[static_cast<size_t>(key)] = 1;
+                candidate.constructionOrder.push_back(key);
+            }
+            LogD("Candidate %s pitch class %s done: active=%d H=%.8f -> %.8f in %.2f s",
+                family.c_str(), pitchClass.first, stage.activeKeyCount,
+                stage.entropyBefore, stage.entropyAfter, stage.elapsedSeconds);
+        }
+
+        candidate.constructionSeconds += std::chrono::duration<double>(
+            std::chrono::steady_clock::now() - candidateStart).count();
+        LogD("Candidate %s cumulative pitch-class seed built in %.2f s",
+            family.c_str(), candidate.constructionSeconds);
+        candidates.push_back(std::move(candidate));
+        if (progressTick) progressTick();
+        return true;
+    };
+
     if (!appendFamilyCandidate(c1, "C1")) return false;
     if (!appendFamilyCandidate(c2, "C2")) return false;
     if (!appendFamilyCandidate(c3, "C3")) return false;
+    const std::vector<std::pair<const char*, int>> c3PitchClassOrder = {
+        {"A", 0}, {"F", -16}, {"C", -9}, {"G", -14}, {"D", -7}, {"E", -5},
+        {"B", -10}, {"Fsharp", -15}, {"Csharp", -8}, {"Gsharp", -13}, {"Eb", -6}, {"Bb", -11}
+    };
+    const std::vector<std::pair<const char*, int>> c2PitchClassOrder = {
+        {"A", 0}, {"D", -7}, {"G", -2}, {"C", -9}, {"F", -4}, {"Bb", -11},
+        {"Eb", -6}, {"Gsharp", -13}, {"Csharp", -8}, {"Fsharp", -15}, {"B", -10}, {"E", -5}
+    };
+    if (!appendPitchClassCandidate(c3, "C3pc", c3PitchClassOrder)) return false;
+    if (!appendPitchClassCandidate(c2, "C2pc", c2PitchClassOrder)) return false;
     return true;
 }
 
@@ -1698,7 +1832,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     double mollifierScale = 1.0;
     double maxBassWidth = 50.0;
     int maxNoGainCycles = 1;
-    double lambda = 5e-5;
+    double lambda = 1e-5;
     std::vector<double> lambdaSchedule;
     const std::vector<double> mollifierScaleSchedule{32.0, 16.0, 12.0, 8.0, 6.0, 4.0, 3.0, 2.0, 1.0};
     if (mParameters)
@@ -1746,8 +1880,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     }
     if (!std::isfinite(lambda) || lambda < 0.0 || lambda > 5e-4)
     {
-        LogE("Invalid lambda; using default 5e-5.");
-        lambda = 5e-5;
+        LogE("Invalid lambda; using default 1e-5.");
+        lambda = 1e-5;
     }
     if (lambdaSchedule.empty()) lambdaSchedule.push_back(lambda);
     std::vector<const Key::SpectrumType*> bankSources;
@@ -1773,7 +1907,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         scheduleText.str().c_str(), scaleScheduleText.str().c_str());
     MessageHandler::send<MessageCaluclationProgress>(
         MessageCaluclationProgress::CALCULATION_METHOD_UPDATED, 0.0,
-        QString("V2 déterministe · C0/C1/C2/C3 · fenêtre ±%1 c · tolérance ×%2 · mollif. ×%3, échelles 32→…→1, cap %4 c · λ=[%5] · arrêt après %6 cycle(s) sans gain")
+        QString("V2 déterministe · C0/C1/C2/C3/C3pc/C2pc · fenêtre ±%1 c · tolérance ×%2 · mollif. ×%3, échelles 32→…→1, cap %4 c · λ=[%5] · arrêt après %6 cycle(s) sans gain")
             .arg(windowCents, 0, 'f', 1)
             .arg(toleranceScale, 0, 'g', 3)
             .arg(mollifierScale, 0, 'g', 3)

@@ -276,7 +276,8 @@ Le contenu initialement prévu ici (remplacement de la courbe initiale linéaire
 > | Usage | Valeurs | Commentaire |
 > |---|---|---|
 > | Comparaison brute (diagnostic) | `0` | Sans régularisation. Sert à mesurer l'effet propre de la régularisation et à comparer les candidats « nus ». **Pas une valeur de production.** |
-> | Plage de production recommandée | `5e-5` – `1e-4` | Compromis régularité / fidélité à la courbe enregistrée. C'est à ces valeurs que s'évalue le critère de succès de CDC §3.9. |
+> | Plage de production recommandée (V2.15) | `1e-5` – `2e-5` | Retenue après l'étude Gaveau du Sous-CDC 3.3 ter §0 ; validation multi-pianos encore requise. |
+> | Plage exploratoire de cette ancienne campagne | `5e-5` – `1e-4` | Chiffres issus de la courbe initiale TS custom erronée (voir avertissement ci-dessus) ; conservés comme résultats historiques, hors plage de production recommandée. |
 > | Valeurs déconseillées en production | `≥ 3e-4` | Commence à rigidifier la courbe (perte de gain en H). Utile seulement pour tester la sensibilité de la régularisation. |
 > | Paramètre continu | `[0 ; 5e-4]` | Exposé dans `entropyminimizerv2.xml` (`precision="6"`, note technique 3.1/3.2/3.4 §4.2). |
 
@@ -297,7 +298,7 @@ Conditions : `cleanSpectrum = true`, `convertToSPLA = true`, `complement` (V2), 
 
 **Synthèse finale (Gaveau) :**
 1. **Fenêtre `L1 = ±3c`** nettement préférable à `±20c` pour `λ ≤ 5e-5` (divise `R_Break` par 2 à 3 et supprime les sauts aberrants) ; à `λ ≥ 1e-4`, les deux fenêtres convergent au même point.
-2. **Plage `λ` recommandée** : **`5e-5` à `1e-4`** (`λ = 0` produit des sauts de `12–42c` dans les graves ; `λ = 3e-4` commence à trop rigidifier). À `λ = 1e-4`, le seul saut notable (`~5c`) se place exactement à **`k = 12` (`A1`)**, vraie transition du Gaveau (`13c` dans le `.ept`).
+2. **Recommandation historique de cette campagne** : `5e-5` à `1e-4`, à lire avec l'avertissement sur la courbe TS custom erronée. Elle est supersédée pour la production par `[1e-5, 2e-5]` dans le CDC V2.15, sur la base de l'étude Gaveau du Sous-CDC 3.3 ter §0. La validation multi-pianos reste requise.
 3. **Candidat le plus constant sur Gaveau** : **`C3` / `C3b` (Fa–Fa)** décroche le meilleur `H` dans la majorité des réglages (`6/10`) et le meilleur doublé `H + RMS` à `L1 = ±3c, λ = 5e-5` (`6,79633` / `4,16c`). **Mais** à `λ = 1e-4`, tous les candidats convergent à **`~0,002` nat** et **`~0,2c` de RMS** d'écart (`C0` gardant le meilleur `R_Break` et `RMS`).
 4. **Continuation** (recommandée au CDC §3.4) : plutôt qu'un λ élevé unique (1e-4 rigide), une suite de passes `[0, 5e-6, 2e-5, 5e-5, 1e-4]` (chaque passe part de la précédente). Évite qu'un λ élevé dès le départ piège l'optimiseur dans un bassin trop lisse. À valider sur la prochaine campagne.
 
@@ -316,7 +317,7 @@ Conditions : `cleanSpectrum = true`, `convertToSPLA = true`, `complement` (V2), 
 **Critère de bibliothèque = bi-objectif assumé** (multi-pianos) : un générateur est conservé en production s'il bat C0 sur **J** (`J(candidat) < J(C0)`) **ou** s'il améliore la **robustesse inter-pianos** (absence de décrochage sur des pianos difficiles ou atypiques). Ce critère bi-objectif est **au niveau bibliothèque** (validation multi-pianos). **Par exécution (un piano), la sélection reste mono-critère sur J** (§1).
 
 Avant de spécifier `C4` ou d'activer `C1b/C2b/C3b` par défaut :
-1. Exécuter `C0`, `C1/C1a/C1b`, `C2/C2a/C2b`, `C3/C3a/C3b` sur **au moins 2 autres pianos** de gabarit différent (ex. 1 piano droit moderne 88 touches + 1 piano à queue), à **`λ = 0`** (diagnostic) et **`λ = 5e-5`** / **`1e-4`** (production, ou continuation `lambdaSchedule`).
+1. Exécuter `C0`, `C1/C1a/C1b`, `C2/C2a/C2b`, `C3/C3a/C3b` sur **au moins 2 autres pianos** de gabarit différent (ex. 1 piano droit moderne 88 touches + 1 piano à queue), à **`λ = 0`** (diagnostic), **`1e-5` et `2e-5`** (plage de production V2.15), puis `5e-5` / `1e-4` comme comparaisons exploratoires.
 2. Vérifier pour chaque piano :
    - Le gain `ΔJ` (objectif de sélection calculé avec `H_moteur`) et, séparément, les variations de **`H_moteur`**, **`H_commun`** et `R_Break` comme métriques de diagnostic (CDC §2.4).
    - L'absence d'écart hors tolérance `getTolerance(k)` (§3.8), y compris aux extrêmes aigus (`k > k_A4 + 28`).

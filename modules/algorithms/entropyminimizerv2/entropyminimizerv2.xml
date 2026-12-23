@@ -27,15 +27,17 @@
         <label><string>Cycles without improvement</string><string lang="fr">Cycles sans amélioration avant arrêt</string></label>
         <description><string>Stop a VNS pass after this many complete cycles without a better objective value.</string><string lang="fr">Nombre de cycles complets sans baisse de J avant d'arrêter une passe. Un cycle comprend les déplacements de notes, les essais de groupes harmoniques et les translations de sections. Une amélioration remet ce compteur à zéro. 1 est le réglage rapide actuel ; augmenter la valeur peut explorer plus longtemps et ralentir fortement le calcul.</string></description>
     </param>
-    <param id="lambda" type="double" default="5e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
+    <param id="lambda" type="double" default="1e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
         <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
         <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. Ce réglage n'est utilisé que si « Suite de lambda » est vide. Avec lambda = 0, la passe minimise H seul et sert au diagnostic.</string></description>
     </param>
-    <param id="lambdaSchedule" type="list" default="0,5e-6,2e-5,5e-5">
+    <param id="lambdaSchedule" type="list" default="0,5e-6,1e-5">
         <label><string>Lambda continuation schedule</string><string lang="fr">Suite de lambda (continuation)</string></label>
-        <description><string>Comma-separated, strictly increasing finite values in [0,5e-4]. A non-empty schedule overrides lambda; empty means one scalar-lambda pass.</string><string lang="fr">Chaque valeur relance une passe depuis la courbe obtenue à la valeur précédente, à chaque échelle de mollificateur. La suite par défaut contient 4 valeurs et se termine à 5e-5 ; sa dernière valeur définit lambda final dans J. Une suite vide fait une seule passe par échelle avec le réglage lambda. Avec 4 candidats, 9 échelles et cette suite, cela représente 144 passes globales, plus la construction des candidats. Ce compte n'est pas comparable aux 50 ou 100 tentatives de l'ancien mode Low/Standard.</string></description>
+        <description><string>Comma-separated, strictly increasing finite values in [0,5e-4]. A non-empty schedule overrides lambda; empty means one scalar-lambda pass.</string><string lang="fr">Chaque valeur relance une passe depuis la courbe obtenue à la valeur précédente, à chaque échelle de mollificateur. La suite par défaut contient 3 valeurs et se termine à 1e-5 ; sa dernière valeur définit lambda final dans J. Une suite vide fait une passe directe par échelle avec le réglage lambda, notamment à 2e-5. Avec 6 candidats et 9 échelles, la suite par défaut représente 162 passes globales, plus la construction des candidats.</string></description>
         <entry value=""><string>Single scalar lambda</string><string lang="fr">Une passe avec lambda</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5"><string>Continuation to 5e-5 (default)</string><string lang="fr">Continuation jusqu'à 5e-5 (défaut, 4 passes)</string></entry>
+        <entry value="0,5e-6,1e-5"><string>Production continuation to 1e-5 (default)</string><string lang="fr">Continuation production jusqu'à 1e-5 (défaut, 3 passes)</string></entry>
+        <entry value="0,5e-6,2e-5"><string>Continuation to 2e-5</string><string lang="fr">Continuation jusqu'à 2e-5 (3 passes)</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5"><string>Exploratory continuation to 5e-5</string><string lang="fr">Continuation exploratoire jusqu'à 5e-5 (4 passes)</string></entry>
         <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Continuation to 1e-4</string><string lang="fr">Continuation jusqu'à 1e-4 (5 passes, plus lent)</string></entry>
     </param>
     <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
