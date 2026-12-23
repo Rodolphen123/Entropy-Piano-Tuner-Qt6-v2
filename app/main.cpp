@@ -106,14 +106,14 @@ int main(int argc, char *argv[]) {
   QLocale::setDefault(QLocale(localeName));
 
   // Qt translation
-  qtTranslator.load(QLocale(), "qt", "_", ":/languages/translations");
-  a.installTranslator(&qtTranslator);
+  if (qtTranslator.load(QLocale(), "qt", "_", ":/languages/translations"))
+    a.installTranslator(&qtTranslator);
 
   // application translation
   QTranslator myappTranslator;
-  myappTranslator.load(QLocale(), "piano_tuner", "_",
-                       ":/languages/translations");
-  a.installTranslator(&myappTranslator);
+  if (myappTranslator.load(QLocale(), "piano_tuner", "_",
+                           ":/languages/translations"))
+    a.installTranslator(&myappTranslator);
 
   // =========================================================================================
   // Check if app is already running

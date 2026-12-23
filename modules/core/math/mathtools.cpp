@@ -183,8 +183,8 @@ void MathTools::coarseGrainSpectrum (const std::vector<double> &X,
 int MathTools::findMaximum (const std::vector<double> &X, int i, int j)
 {
 
-    int N = static_cast<int>(X.size());
-    assert (i>=0 and i<N and j>i and j<=N);
+    assert (i>=0 and i<static_cast<int>(X.size()) and j>i
+        and j<=static_cast<int>(X.size()));
     return static_cast<int>(std::distance(X.begin(), std::max_element(X.begin()+i,X.begin()+j)));
 }
 

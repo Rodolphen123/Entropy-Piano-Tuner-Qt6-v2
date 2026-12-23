@@ -34,7 +34,7 @@
 /// GUI to redraw the corresponding green markers.
 ///////////////////////////////////////////////////////////////////////////////
 
-class MessageChangeTuningCurve : public Message
+class EPT_EXTERN MessageChangeTuningCurve : public Message
 {
 public:
     enum class Origin

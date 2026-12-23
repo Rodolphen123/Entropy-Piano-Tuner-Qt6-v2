@@ -48,6 +48,8 @@ public:
     {
         MSG_ENTROPY_UPDATE,                    ///< V2 (2.4): H_rec, H_courbe, ΔH
         MSG_EVALUATE_ENTROPY,                  ///< V2 (2.4): demande d'évaluation H_rec/H_courbe
+        MSG_TUNING_CANDIDATES,                 ///< Final tuning curves available for comparison
+        MSG_TUNING_CANDIDATE_PREVIEW,          ///< Candidate curve preview for the tuning graph
 
         // Bare messages without appended data
         MSG_CLEAR_RECORDING,                    ///< called when the recording was cleared

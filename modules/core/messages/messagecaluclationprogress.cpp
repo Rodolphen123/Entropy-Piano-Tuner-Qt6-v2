@@ -19,11 +19,13 @@
 
 #include "messagecaluclationprogress.h"
 
-MessageCaluclationProgress::MessageCaluclationProgress(MessageCalculationProgressTypes type, double value)
+MessageCaluclationProgress::MessageCaluclationProgress(MessageCalculationProgressTypes type, double value,
+    const QString& statusText)
     : Message(MSG_CALCULATION_PROGRESS),
       mCalculationType(type),
       mValue(value),
-      mErrorCode(CALCULATION_ERROR_NONE)
+      mErrorCode(CALCULATION_ERROR_NONE),
+      mStatusText(statusText)
 {
 }
 
@@ -31,6 +33,7 @@ MessageCaluclationProgress::MessageCaluclationProgress(MessageCalculationProgres
     : Message(MSG_CALCULATION_PROGRESS),
       mCalculationType(type),
       mValue(0),
-      mErrorCode(errorcode)
+      mErrorCode(errorcode),
+      mStatusText()
 {
 }

@@ -24,6 +24,7 @@
 #include "tuningcurvegraphdrawer.h"
 
 #include <iostream>
+#include <cmath>
 
 #include "../system/eptexception.h"
 #include "../system/log.h"
@@ -106,6 +107,7 @@ void TuningCurveGraphDrawer::handleMessage(MessagePtr m)
             mConcertPitch  = mPiano->getConcertPitch();
             mNumberOfKeys  = mPiano->getKeyboard().getNumberOfKeys();
             mKeyNumberOfA4 = mPiano->getKeyboard().getKeyNumberOfA4();
+            mCandidatePreviewPitches.clear();
             redraw();
             break;
         }
@@ -130,6 +132,15 @@ void TuningCurveGraphDrawer::handleMessage(MessagePtr m)
         {
             auto mmc(std::static_pointer_cast<MessageModeChanged>(m));
             mOperationMode = mmc->getMode();
+            if (mOperationMode != MODE_CALCULATION)
+                mCandidatePreviewPitches.clear();
+            redraw(true);
+            break;
+        }
+        case Message::MSG_TUNING_CANDIDATE_PREVIEW:
+        {
+            auto preview = std::static_pointer_cast<MessageTuningCandidatePreview>(m);
+            mCandidatePreviewPitches = preview->getPitches();
             redraw(true);
             break;
         }
@@ -293,6 +304,20 @@ void TuningCurveGraphDrawer::drawMarkers(int8_t keynumber)
 void TuningCurveGraphDrawer::draw()
 {
     drawGrid();
+    if (mCandidatePreviewPitches.size() == static_cast<size_t>(mNumberOfKeys))
+    {
+        std::vector<GraphicsViewAdapter::Point> previewPoints;
+        previewPoints.reserve(mCandidatePreviewPitches.size());
+        for (int key = 0; key < mNumberOfKeys; ++key)
+        {
+            const double cents = mCandidatePreviewPitches[static_cast<size_t>(key)];
+            if (!std::isfinite(cents)) continue;
+            const double y = convertCentsToY(cents);
+            previewPoints.push_back({(key + 0.5) / mNumberOfKeys, y});
+        }
+        if (previewPoints.size() > 1)
+            mGraphics->drawChart(previewPoints, GraphicsViewAdapter::PEN_MEDIUM_ORANGE);
+    }
     for (int i = 0; i < mNumberOfKeys; i++) drawMarkers(i);
 }
 

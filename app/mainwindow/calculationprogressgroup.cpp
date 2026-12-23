@@ -25,6 +25,10 @@
 #include "core/messages/messageentropyupdate.h"
 #include "core/messages/messageevaluateentropy.h"
 #include "core/messages/messagehandler.h"         // pour MessageHandler::send
+#include "core/messages/messagechangetuningcurve.h"
+#include "core/messages/messagemodechanged.h"
+#include "core/messages/messageprojectfile.h"
+#include "core/messages/messagetuningcandidates.h"
 
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -35,6 +39,8 @@
 #include <QScrollArea>
 #include <QSlider>
 #include <QFontMetrics>
+
+#include <cmath>
 
 #include "core/calculation/calculationmanager.h"
 #include "core/calculation/algorithmfactorydescription.h"
@@ -81,6 +87,11 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
     entropyLayout->addWidget(mEntropyCommunLabel = new QLabel(tr("—")));
     mEntropyCommunLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
+    QHBoxLayout* breakLayout = new QHBoxLayout;
+    mainLayout->addLayout(breakLayout);
+    breakLayout->addWidget(mBreakPenaltyLabel = new QLabel(tr("R_break = —")));
+    breakLayout->addStretch();
+
     QHBoxLayout *statusTextLayout = new QHBoxLayout;
     mainLayout->addLayout(statusTextLayout);
 
@@ -89,6 +100,33 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
     mStatusLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 
     statusTextLayout->addStretch();
+
+    QHBoxLayout* methodInfoLayout = new QHBoxLayout;
+    mainLayout->addLayout(methodInfoLayout);
+    methodInfoLayout->addWidget(mMethodParametersLabel = new QLabel);
+    mMethodParametersLabel->setWordWrap(true);
+    mMethodParametersLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+
+    mCandidateControlsWidget = new QWidget(mMainWidgetContainer);
+    QHBoxLayout* candidateLayout = new QHBoxLayout(mCandidateControlsWidget);
+    candidateLayout->setContentsMargins(0, 0, 0, 0);
+    mPreviousCandidateButton = new QPushButton(tr("‹"), mCandidateControlsWidget);
+    mPreviousCandidateButton->setToolTip(tr("Courbe candidate précédente"));
+    candidateLayout->addWidget(mPreviousCandidateButton);
+    mCandidateSummaryLabel = new QLabel(mCandidateControlsWidget);
+    mCandidateSummaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    mCandidateSummaryLabel->setToolTip(tr("La courbe orange est une prévisualisation; elle n'est appliquée qu'après avoir choisi cette courbe."));
+    candidateLayout->addWidget(mCandidateSummaryLabel, 1);
+    mNextCandidateButton = new QPushButton(tr("›"), mCandidateControlsWidget);
+    mNextCandidateButton->setToolTip(tr("Courbe candidate suivante"));
+    candidateLayout->addWidget(mNextCandidateButton);
+    mApplyCandidateButton = new QPushButton(tr("Choisir cette courbe"), mCandidateControlsWidget);
+    candidateLayout->addWidget(mApplyCandidateButton);
+    mainLayout->addWidget(mCandidateControlsWidget);
+    mCandidateControlsWidget->hide();
+    QObject::connect(mPreviousCandidateButton, SIGNAL(clicked()), this, SLOT(showPreviousCandidate()));
+    QObject::connect(mNextCandidateButton, SIGNAL(clicked()), this, SLOT(showNextCandidate()));
+    QObject::connect(mApplyCandidateButton, SIGNAL(clicked()), this, SLOT(applyCurrentCandidate()));
 
     QHBoxLayout *progressLayout = new QHBoxLayout;
     mainLayout->addLayout(progressLayout);
@@ -174,10 +212,13 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         switch (mcp->getCalculationType())
         {
         case MessageCaluclationProgress::CALCULATION_STARTED:
+            clearCandidates();
             mCalculationInProgress = true;
             mEvaluateButton->setEnabled(false);
             mEntropyMoteurLabel->setText(tr("—"));
             mEntropyCommunLabel->setText(tr("—"));
+            mBreakPenaltyLabel->setText(tr("R_break = —"));
+            mMethodParametersLabel->clear();
             // we started this calculation
             mStatusLabel->setText(tr("Calculation started"));
             mStartCancelButton->setText(tr("Stop calculation"));
@@ -186,7 +227,8 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             if (!mCalculationInProgress) {return;}
             onResetCalculation();
             mCalculationInProgress = false;
-            QMessageBox::information(this, tr("Calculation finished"), tr("The calculation finished successfully! Now you can switch to the tuning mode and tune your piano."));
+            if (!mCandidates.empty()) updateCandidateDisplay(false);
+            QMessageBox::information(this, tr("Calculation finished"), tr("The calculation finished successfully! Compare the candidate curves below, choose one, or switch to tuning."));
             break;
         case MessageCaluclationProgress::CALCULATION_PROGRESSED:
             if (!mCalculationInProgress) {return;}
@@ -195,6 +237,14 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         case MessageCaluclationProgress::CALCULATION_ENTROPY_REDUCTION_STARTED:
             if (!mCalculationInProgress) {return;}
             mStatusLabel->setText(tr("Minimizing the entropy"));
+            break;
+        case MessageCaluclationProgress::CALCULATION_METHOD_UPDATED:
+            if (!mCalculationInProgress) {return;}
+            mMethodParametersLabel->setText(mcp->getStatusText());
+            break;
+        case MessageCaluclationProgress::CALCULATION_STATUS_UPDATED:
+            if (!mCalculationInProgress) {return;}
+            mStatusLabel->setText(mcp->getStatusText());
             break;
         case MessageCaluclationProgress::CALCULATION_FAILED:
             {
@@ -237,9 +287,23 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             break;
         }
     } else if (m->getType() == Message::MSG_PROJECT_FILE) {
+        clearCandidates();
         mEntropyMoteurLabel->setText(tr("—"));
         mEntropyCommunLabel->setText(tr("—"));
+        mBreakPenaltyLabel->setText(tr("R_break = —"));
         updateTitle();
+    }
+    else if (m->getType() == Message::MSG_CLEAR_RECORDING
+        || m->getType() == Message::MSG_FINAL_KEY)
+    {
+        clearCandidates();
+    }
+    else if (m->getType() == Message::MSG_CHANGE_TUNING_CURVE)
+    {
+        auto change = std::static_pointer_cast<MessageChangeTuningCurve>(m);
+        if (!mCalculationInProgress
+            && change->getOrigin() == MessageChangeTuningCurve::Origin::Manual)
+            clearCandidates();
     }
     else if (m->getType() == Message::MSG_ENTROPY_UPDATE)
     {
@@ -247,11 +311,13 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         if (meu->isPreparing()) {
             mEntropyMoteurLabel->setText(tr("Préparation de l’évaluation…"));
             mEntropyCommunLabel->setText(tr("Préparation de l’évaluation…"));
+            mBreakPenaltyLabel->setText(tr("R_break = —"));
             return;
         }
         if (meu->hasFailed()) {
             mEntropyMoteurLabel->setText(tr("Évaluation indisponible"));
             mEntropyCommunLabel->setText(tr("Évaluation indisponible"));
+            mBreakPenaltyLabel->setText(tr("R_break = —"));
             mEvaluateButton->setEnabled(!mCalculationInProgress);
             return;
         }
@@ -273,7 +339,112 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         {
             mEntropyCommunLabel->setText(tr("Calculé à la fin"));
         }
+        mBreakPenaltyLabel->setText(meu->hasBreakValue()
+            ? tr("R_break = %1 cents²").arg(meu->getRBreak(), 0, 'f', 3)
+            : tr("R_break = —"));
     }
+    else if (m->getType() == Message::MSG_TUNING_CANDIDATES)
+    {
+        auto results = std::static_pointer_cast<MessageTuningCandidates>(m);
+        mCandidates = results->getCandidates();
+        mCandidateIndex = -1;
+        mAppliedCandidateIndex = -1;
+        for (size_t i = 0; i < mCandidates.size(); ++i)
+        {
+            if (mCandidates[i].id == results->getSelectedCandidateId())
+            {
+                mCandidateIndex = static_cast<int>(i);
+                mAppliedCandidateIndex = static_cast<int>(i);
+                break;
+            }
+        }
+        if (mCandidateIndex < 0 && !mCandidates.empty())
+        {
+            mCandidateIndex = 0;
+            mAppliedCandidateIndex = 0;
+        }
+        if (!mCalculationInProgress && !mCandidates.empty())
+            updateCandidateDisplay(false);
+    }
+    else if (m->getType() == Message::MSG_MODE_CHANGED)
+    {
+        auto mode = std::static_pointer_cast<MessageModeChanged>(m);
+        if (mode->getMode() == MODE_CALCULATION && !mCandidates.empty())
+            updateCandidateDisplay(mCandidateIndex != mAppliedCandidateIndex);
+    }
+}
+
+void CalculationProgressGroup::clearCandidates()
+{
+    mCandidates.clear();
+    mCandidateIndex = -1;
+    mAppliedCandidateIndex = -1;
+    mCandidateControlsWidget->hide();
+    MessageHandler::send<MessageTuningCandidatePreview>(std::vector<double>());
+}
+
+void CalculationProgressGroup::updateCandidateDisplay(bool previewCurve)
+{
+    if (mCandidateIndex < 0 || mCandidateIndex >= static_cast<int>(mCandidates.size()))
+    {
+        mCandidateControlsWidget->hide();
+        return;
+    }
+    const auto& candidate = mCandidates[static_cast<size_t>(mCandidateIndex)];
+    mCandidateSummaryLabel->setText(
+        tr("Aperçu %1/%2 : %3   H moteur = %4   R_break = %5 cents²   J = %6")
+            .arg(mCandidateIndex + 1)
+            .arg(static_cast<int>(mCandidates.size()))
+            .arg(QString::fromStdString(candidate.id))
+            .arg(candidate.hMoteur, 0, 'f', 6)
+            .arg(candidate.rBreak, 0, 'f', 3)
+            .arg(candidate.objective, 0, 'f', 6));
+    const bool applied = mCandidateIndex == mAppliedCandidateIndex;
+    mApplyCandidateButton->setText(applied ? tr("Courbe choisie") : tr("Choisir cette courbe"));
+    mApplyCandidateButton->setEnabled(!applied);
+    const bool multipleCandidates = mCandidates.size() > 1;
+    mPreviousCandidateButton->setEnabled(multipleCandidates);
+    mNextCandidateButton->setEnabled(multipleCandidates);
+    mCandidateControlsWidget->show();
+    if (previewCurve)
+        MessageHandler::send<MessageTuningCandidatePreview>(candidate.pitches);
+    else
+        MessageHandler::send<MessageTuningCandidatePreview>(std::vector<double>());
+}
+
+void CalculationProgressGroup::showPreviousCandidate()
+{
+    if (mCandidates.empty()) return;
+    mCandidateIndex = (mCandidateIndex + static_cast<int>(mCandidates.size()) - 1)
+        % static_cast<int>(mCandidates.size());
+    updateCandidateDisplay(true);
+}
+
+void CalculationProgressGroup::showNextCandidate()
+{
+    if (mCandidates.empty()) return;
+    mCandidateIndex = (mCandidateIndex + 1) % static_cast<int>(mCandidates.size());
+    updateCandidateDisplay(true);
+}
+
+void CalculationProgressGroup::applyCurrentCandidate()
+{
+    if (mCandidateIndex < 0 || mCandidateIndex >= static_cast<int>(mCandidates.size())) return;
+    const auto& candidate = mCandidates[static_cast<size_t>(mCandidateIndex)];
+    Piano& piano = PianoManager::getSingletonPtr()->getPiano();
+    if (candidate.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) return;
+    for (int key = 0; key < piano.getKeyboard().getNumberOfKeys(); ++key)
+    {
+        const double frequency = piano.getDefiningTempFrequency(
+            key, candidate.pitches[static_cast<size_t>(key)], 440.0);
+        if (std::abs(frequency - piano.getKey(key).getComputedFrequency()) > 1e-9)
+            MessageHandler::send<MessageChangeTuningCurve>(
+                key, frequency, MessageChangeTuningCurve::Origin::Algorithm);
+    }
+    mAppliedCandidateIndex = mCandidateIndex;
+    updateCandidateDisplay(false);
+    mStatusLabel->setText(tr("Courbe %1 appliquée").arg(QString::fromStdString(candidate.id)));
+    MessageHandler::send<MessageEvaluateEntropy>();
 }
 
 
@@ -325,6 +496,7 @@ void CalculationProgressGroup::onCancelCalculation()
 {
     mStatusLabel->setText(tr("Calculation canceled"));
     mCalculationProgressBar->setValue(0);
+    mMethodParametersLabel->clear();
     mStartCancelButton->setText(tr("Start calculation"));
     mEvaluateButton->setEnabled(true);
 
@@ -355,6 +527,7 @@ void CalculationProgressGroup::onResetCalculation()
     }
 
     mCalculationProgressBar->setValue(0);
+    mMethodParametersLabel->clear();
     mStartCancelButton->setText(tr("Start calculation"));
     mEvaluateButton->setEnabled(true);
 

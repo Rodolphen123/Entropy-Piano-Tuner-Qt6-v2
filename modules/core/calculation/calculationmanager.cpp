@@ -170,7 +170,10 @@ void CalculationManager::loadAlgorithms(const std::vector<std::string> &algorith
             std::regex reg(regex_str);
             std::smatch pieces_match;
 
-            EptAssert(std::regex_match(str, pieces_match, reg), "RegEx must match.");
+            if (!std::regex_match(str, pieces_match, reg)) {
+                LogW("Invalid algorithm version string: %s", str.c_str());
+                return;
+            }
 
             int out_index = 0;
             for (size_t i = 1; i < pieces_match.size(); ++i) {

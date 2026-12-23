@@ -28,6 +28,7 @@
 #include "drawerbase.h"
 #include "../piano/piano.h"
 #include "../messages/messagelistener.h"
+#include "../messages/messagetuningcandidates.h"
 
 #include <cstdint>
 
@@ -109,6 +110,7 @@ private:
     int         mNumberOfKeys;              ///< Total number of keys (88)
 
     OperationMode mOperationMode;           ///< Current operation mode
+    std::vector<double> mCandidatePreviewPitches;
 
     // Private functions:
     double convertCentsToY (double cents);

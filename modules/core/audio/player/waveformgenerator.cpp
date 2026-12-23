@@ -223,7 +223,7 @@ void WaveformGenerator::workerFunction()
         // If so, compute the waveform
         if (keynumber >= 0 and keynumber<=mNumberOfKeys and spectrum.size()>0)
         {
-            if (counter == 0) LogI("Waveform generator starting in background")
+            if (counter == 0) LogD("Waveform generator starting in background")
             counter ++;
             double norm=0;
             for (auto &partial : spectrum) norm += partial.second;
@@ -249,7 +249,7 @@ void WaveformGenerator::workerFunction()
         }
         else
         {
-            if (counter > 0) LogI("Waveform generator stops after %d waveforms.",counter);
+            if (counter > 0) LogD("Waveform generator stops after %d waveforms.",counter);
             counter = 0;
             msleep(20);
         }

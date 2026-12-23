@@ -492,15 +492,14 @@ void MainWindow::handleMessage(MessagePtr m) {
     if (mmc->getMode() == MODE_CALCULATION) {
       // hide first for correct sizing
       mCalculationProgressGroup->setVisible(true);
-      if (DisplaySizeDefines::getSingleton()->getGraphDisplayMode() ==
-          GDM_ONE_VISIBLE) {
-        ui->fourierSpectrumGraphics->setVisible(false);
-      }
+      // The Fourier graph is only useful while scanning a note. Hide it in
+      // calculation mode so the tuning curve gets the available height.
+      ui->fourierSpectrumGraphics->setVisible(false);
     } else {
       // hide first for correct sizing
       if (DisplaySizeDefines::getSingleton()->getGraphDisplayMode() !=
           GDM_ONE_VISIBLE) {
-        ui->fourierSpectrumGraphics->setVisible(true);
+        ui->fourierSpectrumGraphics->setVisible(mmc->getMode() == MODE_RECORDING);
       }
     }
 

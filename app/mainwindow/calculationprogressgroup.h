@@ -30,10 +30,13 @@
 #include <QComboBox>
 #include <QMap>
 
+#include <vector>
+
 #include "prerequisites.h"
 
 #include "core/messages/messagelistener.h"
 #include "core/adapters/calculationadapter.h"
+#include "core/messages/messagetuningcandidates.h"
 
 #include "widgets/displaysizedependinggroupbox.h"
 
@@ -74,16 +77,32 @@ private slots:
     void startCancelPressed();
     void showAlgorithmInfo();
     void evaluateEntropy();   ///< V2 (2.4): demande d'évaluation H_rec/H_courbe
+    void showPreviousCandidate();
+    void showNextCandidate();
+    void applyCurrentCandidate();
 
 private:
 
     QPushButton* mEvaluateButton;   ///< V2 (2.4): bouton « Évaluer l'entropie »
     bool mCalculationInProgress;            ///< Flag: calculation is in progress.
     QLabel *mStatusLabel;                   ///< Pointer to the status label
+    QLabel *mMethodParametersLabel;         ///< Active method and parameters during calculation
     QProgressBar *mCalculationProgressBar;  ///< Pointer to the progress bar
     QPushButton *mStartCancelButton;        ///< Pointer to the start and cancel button
     QLabel* mEntropyMoteurLabel;   ///< V2 (2.4): H_moteur (H_rec, H_courbe, ΔH)
     QLabel* mEntropyCommunLabel;   ///< V2 (2.4): H_commun (H_rec, H_courbe, ΔH)
+    QLabel* mBreakPenaltyLabel;    ///< V2 (3.4): R_break de la courbe courante
+    QWidget* mCandidateControlsWidget;
+    QPushButton* mPreviousCandidateButton;
+    QPushButton* mNextCandidateButton;
+    QPushButton* mApplyCandidateButton;
+    QLabel* mCandidateSummaryLabel;
+    std::vector<TuningCandidateSummary> mCandidates;
+    int mCandidateIndex = -1;
+    int mAppliedCandidateIndex = -1;
+
+    void clearCandidates();
+    void updateCandidateDisplay(bool previewCurve);
 };
 
 #endif // CALCULATIONPROGRESSGROUP_H

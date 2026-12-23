@@ -133,8 +133,6 @@ namespace
         for (const auto& p : points)
         {
             const double n = p.n;
-            const double x = n * n;
-            const double y = (p.frequencyHz / n) * (p.frequencyHz / n);
             const double predicted = modelFrequency(fit.alpha, fit.beta, p.n);
             if (predicted <= 0.0) return false;
             const double varianceF = p.binWidthHz * p.binWidthHz / 12.0;

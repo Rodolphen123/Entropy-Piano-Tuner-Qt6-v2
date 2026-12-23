@@ -41,19 +41,17 @@ SparseSpectrum KeyShiftBank::makeSparse(const Key::SpectrumType& dense)
 {
     constexpr double epsilon = 1e-15;
     SparseSpectrum sparse;
-    double sum = 0.0;
     for (size_t i = 0; i < dense.size(); ++i)
     {
         if (dense[i] > epsilon)
         {
             sparse.bins.push_back(static_cast<int>(i));
             sparse.values.push_back(dense[i]);
-            sum += dense[i];
         }
     }
-    // Restore unit mass after discarding values below the sparse threshold.
-    if (sum > 0.0)
-        for (double& value : sparse.values) value /= sum;
+    // Preserve each shifted spectrum's original mass. SPLA intentionally does
+    // not renormalize per key; the dense H_moteur path normalizes only the
+    // final superposition, so per-key normalization here changes the objective.
     return sparse;
 }
 

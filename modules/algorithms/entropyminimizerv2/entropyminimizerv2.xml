@@ -7,44 +7,51 @@
     </name>
     <description>
         <string>This algorithm minimizes the entropy of the superposed spectra of all keys (see user manual).</string>
+        <string lang="fr">Ce calcul déterministe compare plusieurs courbes candidates, puis réduit l'entropie H_moteur avec une pénalité de courbure au Break. Il n'utilise pas les niveaux Low/Standard/High de l'ancien minimiseur : son travail dépend du nombre de candidats, de la suite de lambda et des cycles sans gain.</string>
         <string lang="de">Dieser Algorithmus minimiert die Entropie des überlagerten Spektrums aller Tasten (siehe Bedienungsanleitung).</string>
         <string lang="zh">算法是所有键叠加频谱熵的最小化（参见用户手册）.</string>
     </description>
     <param id="windowCents" type="double" default="3.0" min="0.1" max="20.0" slider="true" spinBox="true" precision="1">
-        <label><string>Local search window (cents)</string></label>
-        <description><string>Maximum coordinate move radius per VNS cycle, bounded by the C13 tolerance.</string></description>
+        <label><string>Local search window (cents)</string><string lang="fr">Fenêtre de recherche locale (cents)</string></label>
+        <description><string>Maximum coordinate move radius per VNS cycle, bounded by the C13 tolerance.</string><string lang="fr">Rayon maximal testé autour de la position courante lors d'un cycle. La recherche reste limitée par la tolérance autour de C13. Une fenêtre plus large explore davantage de positions et peut ralentir le calcul. Valeur conseillée pour comparer les essais : 3,0.</string></description>
+    </param>
+    <param id="toleranceScale" type="double" default="1.0" min="0.5" max="3.0" slider="true" spinBox="true" precision="2">
+        <label><string>Global pitch tolerance scale</string><string lang="fr">Échelle de tolérance totale</string></label>
+        <description><string>Scales the total allowed deviation from the initial C13 curve. 1.0 is the current default; 2.0 doubles the per-key limits. This does not change the local search window.</string><string lang="fr">Multiplie les limites totales de déplacement autour de C13 (±5 cents à A4, ±15 à A2/A6, ±30 à A0/A7 avant multiplication). 1,0 conserve la limite actuelle ; 2,0 la double. Ne change pas la fenêtre locale de recherche, réglée séparément par « Fenêtre de recherche locale ».</string></description>
     </param>
     <param id="timeBudgetSeconds" type="double" default="2700.0" min="1.0" max="10800.0" slider="false" spinBox="true" precision="0">
-        <label><string>Search time budget (seconds)</string></label>
-        <description><string>Maximum total time for candidate generation and deterministic optimization.</string></description>
+        <label><string>Search time budget (seconds)</string><string lang="fr">Durée maximale de recherche (secondes)</string></label>
+        <description><string>Maximum total time for candidate generation and deterministic optimization.</string><string lang="fr">Plafond de durée pour construire les candidats et les optimiser ; ce n'est pas une durée cible. 2700 secondes correspondent à 45 minutes. Si le plafond est atteint, le journal indique l'état d'arrêt et la meilleure courbe disponible est conservée.</string></description>
     </param>
     <param id="maxNoGainCycles" type="int" default="1" min="1" max="100" slider="false" spinBox="true">
-        <label><string>Cycles without improvement</string></label>
-        <description><string>Stop a VNS pass after this many complete cycles without a better objective value.</string></description>
+        <label><string>Cycles without improvement</string><string lang="fr">Cycles sans amélioration avant arrêt</string></label>
+        <description><string>Stop a VNS pass after this many complete cycles without a better objective value.</string><string lang="fr">Nombre de cycles complets sans baisse de J avant d'arrêter une passe. Un cycle comprend les déplacements de notes, les essais de groupes harmoniques et les translations de sections. Une amélioration remet ce compteur à zéro. 1 est le réglage rapide actuel ; augmenter la valeur peut explorer plus longtemps et ralentir fortement le calcul.</string></description>
     </param>
     <param id="lambda" type="double" default="5e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
-        <label><string>Curvature regularization lambda</string></label>
-        <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string></description>
+        <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
+        <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. Ce réglage n'est utilisé que si « Suite de lambda » est vide. Avec lambda = 0, la passe minimise H seul et sert au diagnostic.</string></description>
     </param>
     <param id="lambdaSchedule" type="list" default="0,5e-6,2e-5,5e-5">
-        <label><string>Lambda continuation schedule</string></label>
-        <description><string>Comma-separated, strictly increasing finite values in [0,5e-4]. A non-empty schedule overrides lambda; empty means one scalar-lambda pass.</string></description>
-        <entry value=""><string>Single scalar lambda</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5"><string>Continuation to 5e-5 (default)</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Continuation to 1e-4</string></entry>
+        <label><string>Lambda continuation schedule</string><string lang="fr">Suite de lambda (continuation)</string></label>
+        <description><string>Comma-separated, strictly increasing finite values in [0,5e-4]. A non-empty schedule overrides lambda; empty means one scalar-lambda pass.</string><string lang="fr">Chaque valeur relance une passe depuis la courbe obtenue à la valeur précédente, à chaque échelle de mollificateur. La suite par défaut contient 4 valeurs et se termine à 5e-5 ; sa dernière valeur définit lambda final dans J. Une suite vide fait une seule passe par échelle avec le réglage lambda. Avec 4 candidats, 9 échelles et cette suite, cela représente 144 passes globales, plus la construction des candidats. Ce compte n'est pas comparable aux 50 ou 100 tentatives de l'ancien mode Low/Standard.</string></description>
+        <entry value=""><string>Single scalar lambda</string><string lang="fr">Une passe avec lambda</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5"><string>Continuation to 5e-5 (default)</string><string lang="fr">Continuation jusqu'à 5e-5 (défaut, 4 passes)</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Continuation to 1e-4</string><string lang="fr">Continuation jusqu'à 1e-4 (5 passes, plus lent)</string></entry>
     </param>
     <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
-        <label><string>Break curvature weight</string></label>
-        <description><string>Curvature weight for the two second-difference terms spanning the Break.</string></description>
+        <label><string>Break curvature weight</string><string lang="fr">Atténuation de courbure au Break</string></label>
+        <description><string>Curvature weight for the two second-difference terms spanning the Break.</string><string lang="fr">Facteur appliqué aux deux termes de R_break qui traversent la rupture entre cordes filées et cordes nues. 0 les ignore, 1 ne les atténue pas ; 0,1 est le défaut. L'effet sur la recherche dépend aussi de lambda. R_break reste affiché même si lambda vaut 0.</string></description>
     </param>
     <param id="entropy" type="double" default="0" slider="false" spinBox="false" lineEdit="true" precision="6" readOnly="true" updateInterval="500">
         <label>
             <string>Entropy</string>
+            <string lang="fr">Entropie calculée</string>
             <string lang="de">Entropie</string>
             <string lang="zh">熵</string>
         </label>
         <description>
             <string>This value displays the current computed value of the entropy. A value of 0 states that there was no calculation yet.</string>
+            <string lang="fr">Valeur de H_moteur pour la courbe calculée. C'est une sortie en lecture seule, pas un réglage. 0 signifie qu'aucun résultat n'a encore été enregistré.</string>
             <string lang="de">Dieser Wert zeigt den aktuell berechneten Wert der Entropie an. Ein Wert von 0 besagt, dass noch keine Berechnung durchgeführt wurde.</string>
             <string lang="zh">该值显示熵的当前计算值。值为0表示没有计算。</string>
         </description>
@@ -53,11 +60,13 @@
 	<param id="scale" type="double" default="1.0" min="0.1" max="10.0" slider="true" spinBox="true" precision="2">
 		<label>
 			<string>Mollifier scale</string>
+			<string lang="fr">Échelle du mollificateur</string>
 			<string lang="de">Mollifikator-Skala</string>
 			<string lang="zh">软化器缩放</string>
 		</label>
 		<description>
 			<string>Scale factor for the mollifier width. 1.0 reproduces the legacy behaviour.</string>
+			<string lang="fr">Multiplie toutes les échelles de la continuation multi-échelle (32, 16, 12, 8, 6, 4, 3, 2, 1). 1,0 termine à l'échelle de référence 1. Cela modifie les spectres, H et la courbe ; ce n'est pas un réglage de vitesse. À laisser à 1,0 pour les comparaisons normales.</string>
 			<string lang="de">Skalierungsfaktor für die Breite des Mollifikators. 1.0 reproduziert das bisherige Verhalten.</string>
 			<string lang="zh">软化器宽度的缩放因子。1.0 表示保持原有行为。</string>
 		</description>
@@ -66,11 +75,13 @@
 	<param id="maxBassWidth" type="double" default="50.0" min="1.0" max="500.0" slider="true" spinBox="true" precision="1">
 		<label>
 			<string>Max bass width (cents)</string>
+			<string lang="fr">Largeur maximale dans les basses (cents)</string>
 			<string lang="de">Max. Bassbreite (Cent)</string>
 			<string lang="zh">最大低音宽度（音分）</string>
 		</label>
 		<description>
 			<string>Maximum mollifier width in the bass, in cents. 1e9 disables the cap (legacy behaviour).</string>
+			<string lang="fr">Plafond de largeur du mollificateur dans le grave. Il agit sur le lissage spectral et peut modifier H ; il ne réduit pas directement le nombre de passes. Garder 50,0 pour les essais comparables.</string>
 			<string lang="de">Maximale Mollifikatorbreite im Bass, in Cent. 1e9 deaktiviert die Begrenzung (bisheriges Verhalten).</string>
 			<string lang="zh">低音区软化器的最大宽度，单位为音分。1e9 表示不限制（原有行为）。</string>
 		</description>
@@ -79,11 +90,13 @@
 	<param id="breakKeyIndex" type="int" default="0" min="0" max="127" slider="true" spinBox="true">
 		<label>
 			<string>Break key index</string>
+			<string lang="fr">Index de la première touche à cordes nues</string>
 			<string lang="de">Bruchstelle (Tastenindex)</string>
 			<string lang="zh">分段键索引</string>
 		</label>
 		<description>
 			<string>Index of the first plain (unwound) string. Keys [0 .. breakKeyIndex-1] are wound bass strings, keys [breakKeyIndex .. N-1] are plain strings. The robust ln(B) fit is done separately on each segment. 0 means: use the numberOfBassKeys from the piano info (default).</string>
+			<string lang="fr">Index zéro-based de la première touche à cordes nues. 0 utilise automatiquement le nombre de touches de basse défini pour le piano ; garder 0 sauf si cette information est erronée. Cet index sert à séparer l'extrapolation de B et à placer l'atténuation de R_break.</string>
 			<string lang="de">Index der ersten unumwickelten Saite. Tasten [0 .. breakKeyIndex-1] sind umwickelte Basssaiten, Tasten [breakKeyIndex .. N-1] sind blanke Saiten. Der robuste ln(B)-Fit wird getrennt auf jedem Segment durchgeführt. 0 bedeutet: numberOfBassKeys aus den Piano-Infos verwenden (Standard).</string>
 			<string lang="zh">第一根裸弦的键索引。键 [0 .. breakKeyIndex-1] 为缠弦低音，键 [breakKeyIndex .. N-1] 为裸弦。ln(B) 的稳健拟合在每个分段上独立进行。0 表示使用钢琴信息中的 numberOfBassKeys（默认）。</string>
 		</description>
@@ -92,21 +105,25 @@
 	<param id="inharmonicityPolicy" type="list" default="keep">
 		<label>
 			<string>Inharmonicity policy</string>
+			<string lang="fr">Traitement de l'inharmonicité B</string>
 			<string lang="de">Inharmonizitäts-Strategie</string>
 			<string lang="zh">非谐性策略</string>
 		</label>
 		<description>
 			<string>How to handle the measured inharmonicity B. "keep" (default): keep the measured B, only fill in the missing ones (B &lt;= 0, i.e. keys above 2250 Hz). "replace": legacy behaviour, replace all B by the robust Theil-Sen fit (two segments).</string>
+			<string lang="fr">« Conserver et compléter » garde les B mesurés et extrapole les valeurs manquantes ; c'est le défaut recommandé. « Tout remplacer » utilise l'ajustement robuste par segments pour toutes les touches. Ce choix change les fréquences partielles utilisées pour construire les candidats, donc peut changer le résultat ; il ne règle pas la vitesse.</string>
 			<string lang="de">Behandlung der gemessenen Inharmonizität B. "keep" (Standard): gemessenes B beibehalten, nur fehlende (B &lt;= 0, d.h. Tasten über 2250 Hz) auffüllen. "replace": bisheriges Verhalten, alle B durch den robusten Theil-Sen-Fit (zwei Segmente) ersetzen.</string>
 			<string lang="zh">如何处理测得的非谐性 B。"keep"（默认）：保留测得的 B，仅填充缺失值（B &lt;= 0，即 2250 Hz 以上的键）。"replace"：原有行为，用稳健的 Theil-Sen 拟合（两段）替换所有 B。</string>
 		</description>
 		<entry value="keep">
 			<string>Keep measured, fill missing</string>
+			<string lang="fr">Conserver les mesures, compléter les manquantes</string>
 			<string lang="de">Gemessenes behalten, Fehlendes auffüllen</string>
 			<string lang="zh">保留测量值，填充缺失</string>
 		</entry>
 		<entry value="replace">
 			<string>Replace all (legacy)</string>
+			<string lang="fr">Tout remplacer (ancien comportement)</string>
 			<string lang="de">Alle ersetzen (bisherig)</string>
 			<string lang="zh">全部替换（原有）</string>
 		</entry>
@@ -115,26 +132,31 @@
 	<param id="highFrequencyPeaksPolicy" type="list" default="complement">
 		<label>
 			<string>High-frequency peaks policy</string>
+			<string lang="fr">Traitement des pics de haute fréquence</string>
 			<string lang="de">Strategie für hohe Frequenzen</string>
 			<string lang="zh">高频峰策略</string>
 		</label>
 		<description>
 			<string>How to handle the spectral lines above 5 kHz. "complement" (default): keep the measured spectrum, and only reinforce it where the synthetic model is stronger (spectrum = max(measured, synthetic)), above 5 kHz only. A4 is never cancelled. "off": do nothing. "legacy": overwrite the measured partials 2..6 by the synthetic model (old behaviour, cancels A4).</string>
+			<string lang="fr">Au-dessus de 5 kHz, « Compléter » conserve le spectre mesuré et ajoute seulement les pics plus forts du modèle ; c'est le défaut. « Désactivé » n'ajoute rien. « Ancien remplacement » remplace certains partiels mesurés par le modèle et peut supprimer des données utiles. Ce réglage change H, pas le nombre de passes.</string>
 			<string lang="de">Behandlung der Spektrallinien über 5 kHz. "complement" (Standard): gemessenes Spektrum beibehalten und nur dort verstärken, wo das synthetische Modell stärker ist (spectrum = max(gemessen, synthetisch)), nur über 5 kHz. A4 wird nie annulliert. "off": nichts tun. "legacy": gemessene Partialtöne 2..6 durch das synthetische Modell überschreiben (altes Verhalten, annulliert A4).</string>
 			<string lang="zh">如何处理 5 kHz 以上的谱线。"complement"（默认）：保留测得频谱，仅在合成模型更强处增强（spectrum = max(测量值, 合成值)），且仅在 5 kHz 以上。A4 永不归零。"off"：不处理。"legacy"：用合成模型覆盖测得的 2..6 次分音（旧行为，会将 A4 归零）。</string>
 		</description>
 		<entry value="complement">
 			<string>Complement (max, above 5 kHz)</string>
+			<string lang="fr">Compléter (maximum au-dessus de 5 kHz)</string>
 			<string lang="de">Ergänzen (max, über 5 kHz)</string>
 			<string lang="zh">补充（取最大，5 kHz 以上）</string>
 		</entry>
 		<entry value="off">
 			<string>Off (do nothing)</string>
+			<string lang="fr">Désactivé</string>
 			<string lang="de">Aus (nichts tun)</string>
 			<string lang="zh">关闭（不处理）</string>
 		</entry>
 		<entry value="legacy">
 			<string>Legacy (overwrite, cancels A4)</string>
+			<string lang="fr">Ancien remplacement (peut supprimer A4)</string>
 			<string lang="de">Legacy (überschreiben, annulliert A4)</string>
 			<string lang="zh">旧版（覆盖，会将 A4 归零）</string>
 		</entry>

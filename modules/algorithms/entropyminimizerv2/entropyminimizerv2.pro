@@ -14,10 +14,10 @@ HEADERS += incrementalentropyaccumulator.h
 
 msvc {
     # /fp:precise est indispensable pour :
-    #   - l'immunité flottante du bucketing (round(Delta_k - phi)),
-    #   - la reproductibilité des tests de dérive à 1e-9,
-    #   - le comportement déterministe de llround().
-    # /fp:fast autorise des réassociations qui casseraient tout ça.
+    #   - l'immunite flottante du bucketing (round(Delta_k - phi)),
+    #   - la reproductibilite des tests de derive a 1e-9,
+    #   - le comportement deterministe de llround().
+    # /fp:fast autorise des reassociations qui casseraient tout ca.
     QMAKE_CXXFLAGS -= /fp:fast -fp:fast
     QMAKE_CXXFLAGS_RELEASE -= /fp:fast -fp:fast
     QMAKE_CXXFLAGS_DEBUG -= /fp:fast -fp:fast

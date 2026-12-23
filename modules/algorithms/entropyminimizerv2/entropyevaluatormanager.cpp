@@ -83,6 +83,39 @@ namespace entropyminimizerv2
                 signatures.push_back(keyInputSignature(piano.getKey(k)));
             return signatures;
         }
+
+        double computeBreakPenalty(const Piano& piano,
+            const EntropyEvaluator::Parameters& params)
+        {
+            const int keyCount = piano.getKeyboard().getNumberOfKeys();
+            if (keyCount < 3) return 0.0;
+
+            int breakKey = params.breakKeyIndex > 0
+                ? params.breakKeyIndex : piano.getKeyboard().getNumberOfBassKeys();
+            breakKey = std::max(1, std::min(keyCount - 1, breakKey));
+            const double alpha = std::max(0.0, std::min(1.0, params.breakAttenuation));
+            const int keyA4 = piano.getKeyboard().getKeyNumberOfA4();
+            std::vector<double> pitches(static_cast<size_t>(keyCount), 0.0);
+            for (int k = 0; k < keyCount; ++k)
+            {
+                const double et440 = 440.0 * std::pow(2.0, (k - keyA4) / 12.0);
+                double frequency = piano.getKey(k).getComputedFrequency();
+                if (frequency <= 0.0) frequency = piano.getKey(k).getRecordedFrequency();
+                if (frequency > 0.0)
+                    pitches[static_cast<size_t>(k)] = 1200.0 * std::log(frequency / et440) / MathTools::LOG2;
+            }
+
+            double result = 0.0;
+            for (int center = 1; center + 1 < keyCount; ++center)
+            {
+                const double weight = (center == breakKey - 1 || center == breakKey) ? alpha : 1.0;
+                const double secondDifference = pitches[static_cast<size_t>(center + 1)]
+                    - 2.0 * pitches[static_cast<size_t>(center)]
+                    + pitches[static_cast<size_t>(center - 1)];
+                result += weight * secondDifference * secondDifference;
+            }
+            return result;
+        }
     }
 
     //-----------------------------------------------------------------------------
@@ -385,14 +418,16 @@ namespace entropyminimizerv2
         const double hRecCommun = mHRecCommun;
         const double hCourbeMoteur = MathTools::computeEntropy(curveMoteur);
         const double hCourbeCommun = MathTools::computeEntropy(curveCommun);
+        const double rBreak = computeBreakPenalty(*mPiano, mParams);
 
         LogI("EntropyEvaluatorManager: H_rec_moteur=%.6f H_courbe_moteur=%.6f "
-            "H_rec_commun=%.6f H_courbe_commun=%.6f",
-            hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun);
+            "H_rec_commun=%.6f H_courbe_commun=%.6f R_Break=%.6f",
+            hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun, rBreak);
 
         lock.unlock();
         MessageHandler::send<MessageEntropyUpdate>(
-            hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun);
+            hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun,
+            true, false, false, rBreak, true);
     }
 
 } // namespace entropyminimizerv2

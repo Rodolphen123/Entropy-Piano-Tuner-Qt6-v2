@@ -29,6 +29,7 @@
 #include <QDebug>
 #include <QKeyEvent>
 #include <QScrollBar>
+#include <QTimeZone>
 #include <assert.h>
 
 EditPianoSheetDialog::EditPianoSheetDialog(const Piano &piano, QWidget *parent)
@@ -61,7 +62,7 @@ EditPianoSheetDialog::EditPianoSheetDialog(const Piano &piano, QWidget *parent)
       QDateTime::fromString(QString::fromStdWString(piano.getTuningTime()),
                             "yyyy-MM-dd HH:mm:ss")
           .toLocalTime();
-  time.setTimeSpec(Qt::UTC);
+  time.setTimeZone(QTimeZone::UTC);
   ui->timeOfTuningDateTimeEdit->setDateTime(time.toLocalTime());
 
   ui->concertPitchSpinBox->setValue(piano.getConcertPitch());

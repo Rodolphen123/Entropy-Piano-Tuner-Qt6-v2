@@ -25,6 +25,7 @@
 #define MESSAGECALUCLATIONPROGRESS_H
 
 #include "message.h"
+#include <QString>
 
 #include "prerequisites.h"
 
@@ -47,6 +48,8 @@ public:
         CALCULATION_ENDED,
         CALCULATION_PROGRESSED,
         CALCULATION_ENTROPY_REDUCTION_STARTED,
+        CALCULATION_METHOD_UPDATED,
+        CALCULATION_STATUS_UPDATED,
     };
 
     enum MessageCalculationError
@@ -60,18 +63,21 @@ public:
     };
 
 public:
-    MessageCaluclationProgress(MessageCalculationProgressTypes type, double value = 0);
+    MessageCaluclationProgress(MessageCalculationProgressTypes type, double value = 0,
+        const QString& statusText = QString());
     MessageCaluclationProgress(MessageCalculationProgressTypes type, MessageCalculationError errorcode);
     ~MessageCaluclationProgress(){};
 
     double getValue() const {return mValue;}
     MessageCalculationProgressTypes getCalculationType() const {return mCalculationType;}
     MessageCalculationError getErrorCode() const {return mErrorCode;}
+    const QString& getStatusText() const { return mStatusText; }
 
 private:
     const MessageCalculationProgressTypes mCalculationType;
     const double mValue;
     const MessageCalculationError mErrorCode;
+    const QString mStatusText;
 };
 
 #endif // MESSAGECALUCLATIONPROGRESS_H

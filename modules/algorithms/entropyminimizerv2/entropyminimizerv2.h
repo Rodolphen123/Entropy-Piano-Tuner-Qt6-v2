@@ -26,6 +26,7 @@
 #include "core/calculation/algorithmplugin.h"
 #include "incrementalentropyaccumulator.h"
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -91,6 +92,7 @@ private:
         bool evaluated = false;
         bool completed = false;
         std::vector<double> lambdaPasses;
+        std::vector<double> mollifierScalesByPass;
         std::vector<double> entropyByPass;
         std::vector<double> curvatureByPass;
     };
@@ -101,11 +103,13 @@ private:
         const std::vector<unsigned char>& active);
     bool optimizePass(std::vector<double>& pitches,
         const std::vector<unsigned char>& active, double lambda, double windowCents,
-        int maxNoGainCycles, std::chrono::steady_clock::time_point deadline,
-        double& entropy, double& curvature);
+        double mollifierScale, int maxNoGainCycles,
+        std::chrono::steady_clock::time_point deadline,
+        double& entropy, double& curvature,
+        const std::function<void()>& progressTick = {});
     bool generateCandidateSeeds(std::vector<CandidateResult>& candidates,
-        const std::vector<double>& lambdaSchedule, double windowCents,
-        int maxNoGainCycles, std::chrono::steady_clock::time_point deadline);
+        std::chrono::steady_clock::time_point deadline,
+        const std::function<void()>& progressTick = {});
     void writeRunLog(const std::vector<CandidateResult>& candidates,
         const std::string& selectedCandidate, double totalSeconds,
         const std::string& stopStatus, bool commonEntropyAvailable);
@@ -124,6 +128,7 @@ private:
 
     void updateTuningcurve (int keynumber);
     void updateTuningcurve ();
+    void updateTuningcurve (const std::vector<double>& pitches);
     void clear();
     void addToAccumulator (int keynumber, double pitch, double intensity);
     void modifySpectralComponent (int key, double pitch);
