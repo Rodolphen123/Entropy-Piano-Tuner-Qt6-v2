@@ -1834,7 +1834,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     int maxNoGainCycles = 1;
     double lambda = 1e-5;
     std::vector<double> lambdaSchedule;
-    const std::vector<double> mollifierScaleSchedule{32.0, 16.0, 12.0, 8.0, 6.0, 4.0, 3.0, 2.0, 1.0};
+    // Keep the production search at the reference mollifier scale while isolating the coarse-to-fine regression.
+    const std::vector<double> mollifierScaleSchedule{1.0};
     if (mParameters)
     {
         if (mParameters->hasDoubleParameter("timeBudgetSeconds"))
@@ -1907,7 +1908,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         scheduleText.str().c_str(), scaleScheduleText.str().c_str());
     MessageHandler::send<MessageCaluclationProgress>(
         MessageCaluclationProgress::CALCULATION_METHOD_UPDATED, 0.0,
-        QString("V2 déterministe · C0/C1/C2/C3/C3pc/C2pc · fenêtre ±%1 c · tolérance ×%2 · mollif. ×%3, échelles 32→…→1, cap %4 c · λ=[%5] · arrêt après %6 cycle(s) sans gain")
+        QString("V2 déterministe · C0/C1/C2/C3/C3pc/C2pc · fenêtre ±%1 c · tolérance ×%2 · mollif. ×%3, cap %4 c · λ=[%5] · arrêt après %6 cycle(s) sans gain")
             .arg(windowCents, 0, 'f', 1)
             .arg(toleranceScale, 0, 'g', 3)
             .arg(mollifierScale, 0, 'g', 3)
