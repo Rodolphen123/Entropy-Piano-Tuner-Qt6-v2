@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<algorithm year="2012-2015" author="Haye Hinrichsen">
+<algorithm year="2012-2015" author="Haye Hinrichsen (original), Rodolphe Nesti (engine modifications)">
     <name>
         <string>Entropy minimizer V2 (development)</string>
         <string lang="de">Entropieminimierer V2 (Entwicklung)</string>
@@ -11,6 +11,12 @@
         <string lang="de">Dieser Algorithmus minimiert die Entropie des überlagerten Spektrums aller Tasten (siehe Bedienungsanleitung).</string>
         <string lang="zh">算法是所有键叠加频谱熵的最小化（参见用户手册）.</string>
     </description>
+    <param id="searchMode" type="list" default="comparison">
+        <label><string>Search mode</string><string lang="fr">Mode de recherche</string></label>
+        <description><string>Comparison tests independent methods at fixed lambda values. Standard uses the lambda schedule.</string><string lang="fr">La comparaison teste les méthodes séparément à 1e-5 et 2e-5, avec les échelles 8, 4, 2, 1. M2 est évalué après CD et après A+ comme candidat distinct. Le journal conserve les résultats terminés. Le mode standard utilise la suite de lambda. La comparaison peut dépasser le plafond de durée.</string></description>
+        <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
+        <entry value="standard"><string>Standard search</string><string lang="fr">Recherche standard</string></entry>
+    </param>
     <param id="windowCents" type="double" default="3.0" min="0.1" max="20.0" slider="true" spinBox="true" precision="1">
         <label><string>Local search window (cents)</string><string lang="fr">Fenêtre de recherche locale (cents)</string></label>
         <description><string>Maximum coordinate move radius per VNS cycle, bounded by the tolerance around the initial reference tuning curve.</string><string lang="fr">Rayon maximal testé autour de la position courante lors d'un cycle. La recherche reste limitée par la tolérance autour de la courbe initiale de référence. Une fenêtre plus large explore davantage de positions et peut ralentir le calcul. Valeur conseillée pour comparer les essais : 3,0.</string></description>
@@ -27,18 +33,20 @@
         <label><string>Cycles without improvement</string><string lang="fr">Cycles sans amélioration avant arrêt</string></label>
         <description><string>Stop a VNS pass after this many complete cycles without a better objective value.</string><string lang="fr">Nombre de cycles complets sans baisse de J avant d'arrêter une passe. Un cycle comprend les déplacements de notes, les essais de groupes harmoniques et les translations de sections. Une amélioration remet ce compteur à zéro. 1 est le réglage rapide actuel ; augmenter la valeur peut explorer plus longtemps et ralentir fortement le calcul.</string></description>
     </param>
-    <param id="lambda" type="double" default="1e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
+    <param id="lambda" type="double" default="2e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
         <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
-        <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. Ce réglage n'est utilisé que si « Suite de lambda » est vide. Avec lambda = 0, la passe minimise H seul et sert au diagnostic.</string></description>
+        <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. En recherche standard, ce réglage est utilisé si « Suite de lambda » est vide. En comparaison, les valeurs 1e-5 et 2e-5 sont fixes.</string></description>
     </param>
-    <param id="lambdaSchedule" type="list" default="0,5e-6,1e-5">
+    <param id="lambdaSchedule" type="list" default="1e-5,2e-5">
         <label><string>Lambda continuation schedule</string><string lang="fr">Suite de lambda (continuation)</string></label>
-        <description><string>Comma-separated, strictly increasing finite values in [0,5e-4]. A non-empty schedule overrides lambda; empty means one scalar-lambda pass.</string><string lang="fr">Chaque valeur relance une passe depuis la courbe obtenue à la valeur précédente, à chaque échelle de mollificateur. La suite par défaut contient 3 valeurs et se termine à 1e-5 ; sa dernière valeur définit lambda final dans J. Une suite vide fait une passe directe par échelle avec le réglage lambda, notamment à 2e-5. Avec 6 candidats et une échelle de mollification, la suite par défaut représente 18 passes globales, plus la construction des candidats.</string></description>
+        <description><string>Each pass starts from the previous curve. The default starts at 1e-5 and ends at 2e-5, regularizing curvature from the first pass. An empty schedule uses the scalar lambda.</string><string lang="fr">Chaque passe reprend la courbe précédente. Le défaut commence à 1e-5 et finit à 2e-5 pour régulariser la courbure dès la première passe. Le départ à 0 reste disponible pour comparer avec V1. Une suite vide utilise le réglage lambda seul. Avec 6 candidats, le défaut représente 12 passes globales, plus leur construction.</string></description>
         <entry value=""><string>Single scalar lambda</string><string lang="fr">Une passe avec lambda</string></entry>
-        <entry value="0,5e-6,1e-5"><string>Production continuation to 1e-5 (default)</string><string lang="fr">Continuation production jusqu'à 1e-5 (défaut, 3 passes)</string></entry>
-        <entry value="0,5e-6,2e-5"><string>Continuation to 2e-5</string><string lang="fr">Continuation jusqu'à 2e-5 (3 passes)</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5"><string>Exploratory continuation to 5e-5</string><string lang="fr">Continuation exploratoire jusqu'à 5e-5 (4 passes)</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Continuation to 1e-4</string><string lang="fr">Continuation jusqu'à 1e-4 (5 passes, plus lent)</string></entry>
+        <entry value="1e-5,2e-5"><string>1e-5 to 2e-5 (default, 2 passes)</string><string lang="fr">De 1e-5 à 2e-5 (défaut, 2 passes)</string></entry>
+        <entry value="0,5e-6,2e-5"><string>0 to 2e-5 (V1 comparison, 3 passes)</string><string lang="fr">De 0 à 2e-5 (comparaison V1, 3 passes)</string></entry>
+        <entry value="0,5e-6,1e-5"><string>0 to 1e-5 (reference, 3 passes)</string><string lang="fr">De 0 à 1e-5 (référence, 3 passes)</string></entry>
+        <entry value="5e-6,2e-5"><string>5e-6 to 2e-5 (2 passes, with regularization)</string><string lang="fr">De 5e-6 à 2e-5 (2 passes, avec lissage)</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5"><string>Exploratory continuation to 5e-5</string><string lang="fr">Exploration jusqu'à 5e-5 (4 passes)</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Exploratory continuation to 1e-4</string><string lang="fr">Exploration jusqu'à 1e-4 (5 passes)</string></entry>
     </param>
     <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
         <label><string>Break curvature weight</string><string lang="fr">Atténuation de courbure au Break</string></label>
@@ -68,7 +76,7 @@
 		</label>
 		<description>
 			<string>Scale factor for the mollifier width. 1.0 reproduces the legacy behaviour.</string>
-			<string lang="fr">Multiplie toutes les échelles de la continuation multi-échelle (32, 16, 12, 8, 6, 4, 3, 2, 1). 1,0 termine à l'échelle de référence 1. Cela modifie les spectres, H et la courbe ; ce n'est pas un réglage de vitesse. À laisser à 1,0 pour les comparaisons normales.</string>
+            <string lang="fr">Facteur appliqué à la largeur du mollificateur. En mode comparaison, les échelles relatives sont 8, 4, 2 et 1. Le facteur modifie les spectres, H et la courbe. À laisser à 1,0 pour les comparaisons normales.</string>
 			<string lang="de">Skalierungsfaktor für die Breite des Mollifikators. 1.0 reproduziert das bisherige Verhalten.</string>
 			<string lang="zh">软化器宽度的缩放因子。1.0 表示保持原有行为。</string>
 		</description>

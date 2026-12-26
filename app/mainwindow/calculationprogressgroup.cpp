@@ -115,7 +115,7 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
     candidateLayout->addWidget(mPreviousCandidateButton);
     mCandidateSummaryLabel = new QLabel(mCandidateControlsWidget);
     mCandidateSummaryLabel->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    mCandidateSummaryLabel->setToolTip(tr("La courbe orange est une prévisualisation; elle n'est appliquée qu'après avoir choisi cette courbe."));
+    mCandidateSummaryLabel->setToolTip(tr("Les notes vertes montrent la courbe sélectionnée. Cliquez sur « Choisir cette courbe » pour l'appliquer."));
     candidateLayout->addWidget(mCandidateSummaryLabel, 1);
     mNextCandidateButton = new QPushButton(tr("›"), mCandidateControlsWidget);
     mNextCandidateButton->setToolTip(tr("Courbe candidate suivante"));

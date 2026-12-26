@@ -304,20 +304,6 @@ void TuningCurveGraphDrawer::drawMarkers(int8_t keynumber)
 void TuningCurveGraphDrawer::draw()
 {
     drawGrid();
-    if (mCandidatePreviewPitches.size() == static_cast<size_t>(mNumberOfKeys))
-    {
-        std::vector<GraphicsViewAdapter::Point> previewPoints;
-        previewPoints.reserve(mCandidatePreviewPitches.size());
-        for (int key = 0; key < mNumberOfKeys; ++key)
-        {
-            const double cents = mCandidatePreviewPitches[static_cast<size_t>(key)];
-            if (!std::isfinite(cents)) continue;
-            const double y = convertCentsToY(cents);
-            previewPoints.push_back({(key + 0.5) / mNumberOfKeys, y});
-        }
-        if (previewPoints.size() > 1)
-            mGraphics->drawChart(previewPoints, GraphicsViewAdapter::PEN_MEDIUM_ORANGE);
-    }
     for (int i = 0; i < mNumberOfKeys; i++) drawMarkers(i);
 }
 
@@ -362,6 +348,12 @@ double TuningCurveGraphDrawer::getMarkerPosition(int keyindex, RoleType role)
         if (mOperationMode == MODE_TUNING) return 0.5; // horizontal line
         else if (mOperationMode == MODE_CALCULATION)
         {
+            // Preview the selected candidate using the usual green key markers.
+            if (mCandidatePreviewPitches.size() == static_cast<size_t>(mNumberOfKeys))
+            {
+                const double cents = mCandidatePreviewPitches[static_cast<size_t>(keyindex)];
+                if (std::isfinite(cents)) return convertCentsToY(cents);
+            }
             double f = mPiano->getDefiningTempFrequency(keyindex,0,440);
             return convertCentsToY(ratioToCents(key.getComputedFrequency() / f));
         }

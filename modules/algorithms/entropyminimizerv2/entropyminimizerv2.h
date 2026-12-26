@@ -78,6 +78,10 @@ private:
         };
 
         std::string id;
+        std::string sourceId;
+        std::string method;
+        std::string sweepOrder;
+        double optimizationLambda = 0.0;
         std::vector<double> pitches;
         std::vector<double> seedPitches;
         std::vector<int> constructionOrder;
@@ -106,7 +110,13 @@ private:
         double mollifierScale, int maxNoGainCycles,
         std::chrono::steady_clock::time_point deadline,
         double& entropy, double& curvature,
-        const std::function<void()>& progressTick = {});
+        const std::function<void()>& progressTick = {},
+        bool coordinatesOnly = false, int sweepOrder = 1, int maxSweeps = 0);
+    bool runCandidateComparison(std::vector<CandidateResult>& candidates,
+        const std::vector<const Key::SpectrumType*>& bankSources,
+        double mollifierScale, double maxBassWidth, double windowCents,
+        int maxNoGainCycles, std::chrono::steady_clock::time_point deadline,
+        const std::function<void()>& progressTick);
     bool generateCandidateSeeds(std::vector<CandidateResult>& candidates,
         std::chrono::steady_clock::time_point deadline,
         const std::function<void()>& progressTick = {});
