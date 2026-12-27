@@ -15,7 +15,15 @@
         <label><string>Search mode</string><string lang="fr">Mode de recherche</string></label>
         <description><string>Comparison tests independent methods at fixed lambda values. Standard uses the lambda schedule.</string><string lang="fr">La comparaison teste les méthodes séparément à 1e-5 et 2e-5, avec les échelles 8, 4, 2, 1. M2 est évalué après CD et après A+ comme candidat distinct. Le journal conserve les résultats terminés. Le mode standard utilise la suite de lambda. La comparaison peut dépasser le plafond de durée.</string></description>
         <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
+        <entry value="compact"><string>Compact comparison</string><string lang="fr">Comparaison compacte C2 et C5-LS</string></entry>
         <entry value="standard"><string>Standard search</string><string lang="fr">Recherche standard</string></entry>
+    </param>
+    <param id="multiScale" type="list" default="on">
+        <label><string>Multi-scale</string><string lang="fr">Multi-échelle</string></label>
+        <description><string>Comparison mode mollifier schedule.</string><string lang="fr">Choisir les échelles du mollificateur en comparaison. Les candidats et les λ restent identiques. La recherche standard conserve ×1.</string></description>
+        <entry value="off"><string>1 only</string><string lang="fr">×1 seul</string></entry>
+        <entry value="medium"><string>4, 2, 1</string><string lang="fr">×4 → ×2 → ×1</string></entry>
+        <entry value="on"><string>8, 4, 2, 1</string><string lang="fr">×8 → ×4 → ×2 → ×1</string></entry>
     </param>
     <param id="windowCents" type="double" default="3.0" min="0.1" max="20.0" slider="true" spinBox="true" precision="1">
         <label><string>Local search window (cents)</string><string lang="fr">Fenêtre de recherche locale (cents)</string></label>

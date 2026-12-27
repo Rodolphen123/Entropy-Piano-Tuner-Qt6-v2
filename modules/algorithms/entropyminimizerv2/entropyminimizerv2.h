@@ -120,6 +120,8 @@ private:
     bool generateCandidateSeeds(std::vector<CandidateResult>& candidates,
         std::chrono::steady_clock::time_point deadline,
         const std::function<void()>& progressTick = {});
+    bool computeLeastSquaresCandidate(CandidateResult& candidate,
+        std::chrono::steady_clock::time_point deadline);
     void writeRunLog(const std::vector<CandidateResult>& candidates,
         const std::string& selectedCandidate, double totalSeconds,
         const std::string& stopStatus, bool commonEntropyAvailable);

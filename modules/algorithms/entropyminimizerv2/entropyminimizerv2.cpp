@@ -41,6 +41,7 @@
 #include <chrono>
 #include <cctype>
 #include <cmath>
+#include <array>
 
 #include <QDateTime>
 #include <QDir>
@@ -1291,6 +1292,153 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
     return !terminateThread() && std::chrono::steady_clock::now() < deadline;
 }
 
+bool EntropyMinimizer::computeLeastSquaresCandidate(CandidateResult& candidate,
+    std::chrono::steady_clock::time_point deadline)
+{
+    const int n = mNumberOfKeys;
+    const int a4 = mKeyNumberOfA4;
+    if (n <= 0 || a4 < 0 || a4 >= n ||
+        mCommunSpectraCalculate.size() != static_cast<size_t>(n)) return false;
+    const auto stopped = [&]() { return terminateThread() || std::chrono::steady_clock::now() >= deadline; };
+    const double muSmooth = 0.015, muAnchor = 1e-4;
+    const double anchor = 1200.0 * std::log2(mPiano.getConcertPitch() / 440.0);
+    if (!std::isfinite(anchor)) return false;
+    std::vector<double> b(n), base(n), low(n), high(n), p(n);
+    std::vector<std::vector<double>> matrix(n, std::vector<double>(n, 0.0));
+    std::vector<double> rhs(n, 0.0);
+    // Frozen partial energies at C13, using the normalized common spectrum
+    // before mollification. The SPLA values are linear intensity weights.
+    std::vector<std::array<double, 11>> energy(n), frequency(n);
+    for (int k = 0; k < n; ++k)
+    {
+        if (stopped()) return false;
+        const size_t j = static_cast<size_t>(k);
+        // The preprocessing policy has already applied its effective B to
+        // the keys. mBForCurve is a separate smoothed initial-curve estimate.
+        b[j] = mKeys[k].getMeasuredInharmonicity();
+        if (!std::isfinite(b[j]) || b[j] <= 1e-6) b[j] = 0.0;
+        base[j] = mInitialPitch[j];
+        low[j] = base[j] - getTolerance(k);
+        high[j] = base[j] + getTolerance(k);
+        p[j] = base[j];
+        const auto& spectrum = mCommunSpectraCalculate[j];
+        if (spectrum.size() != static_cast<size_t>(Key::NumberOfBins)) return false;
+        const double f0 = mPiano.getEqualTempFrequency(k, base[j], 440.0);
+        for (int h = 1; h <= 10; ++h)
+        {
+            const double f = h * f0 * std::sqrt((1.0 + h*h*b[j]) / (1.0 + b[j]));
+            frequency[j][h] = f;
+            double e = 0.0;
+            if (std::isfinite(f) && f > 0.0)
+            {
+                const double index = Key::FrequencyToRealIndex(f);
+                if (std::isfinite(index) && index >= -0.5 && index < Key::NumberOfBins - 0.5)
+                {
+                    const int m = static_cast<int>(std::round(index));
+                    for (int t = std::max(0, m-20); t <= std::min(Key::NumberOfBins-1, m+20); ++t)
+                        e += spectrum[static_cast<size_t>(t)];
+                }
+            }
+            energy[j][h] = e >= 1e-7 ? e : 0.0;
+        }
+    }
+    if (anchor < low[a4] - 1e-8 || anchor > high[a4] + 1e-8)
+    {
+        LogW("C5-LS: concert pitch outside C13 tolerance at A4; candidate skipped.");
+        return false;
+    }
+    low[a4] = high[a4] = p[a4] = anchor;
+    auto addTerm = [&](const std::vector<std::pair<int, double>>& coefficients,
+                       double target, double weight)
+    {
+        if (!(weight > 0.0)) return;
+        for (const auto& x : coefficients)
+        {
+            rhs[x.first] += weight * x.second * target;
+            for (const auto& y : coefficients)
+                matrix[x.first][y.first] += weight * x.second * y.second;
+        }
+    };
+    auto reliability = [&](int k)
+    {
+        if (!mKeys[k].isRecorded() || b[k] <= 1e-6) return 0.0;
+        return mKeys[k].getRecognitionQuality() == 0.0 ? 0.35 : 1.0;
+    };
+    auto pairWeight = [&](int lo, int hl, int hi, int hh)
+    {
+        if (energy[lo][hl] <= 0.0 || energy[hi][hh] <= 0.0) return 0.0;
+        const double f = std::max(frequency[lo][hl], frequency[hi][hh]);
+        const double hf = std::max(0.0, std::min(1.0, (11000.0-f)/4500.0));
+        return reliability(lo) * reliability(hi) * hf;
+    };
+    auto delta = [&](int k, int h)
+    { return 600.0 / std::log(2.0) * std::log((1.0+h*h*b[k])/(1.0+b[k])); };
+    auto observation = [&](int lo, int hl, int hi, int hh, double weight)
+    {
+        // Target is the equal-tempered interval, so epsilon_ET cancels.
+        addTerm({{lo, -1.0}, {hi, 1.0}}, delta(lo, hl)-delta(hi, hh), weight);
+    };
+    for (int k = 0; k < n; ++k)
+    {
+        if (k+12 < n)
+        {
+            const bool lowRegister = k-a4 >= -48 && k-a4 <= -37;
+            const int count = lowRegister ? 5 : 3;
+            const int loPartials[] = {2, 4, 6, 8, 10};
+            const int hiPartials[] = {1, 2, 3, 4, 5};
+            double total = 0.0, energies[5] = {};
+            for (int i = 0; i < count; ++i)
+                total += energies[i] = std::min(energy[k][loPartials[i]], energy[k+12][hiPartials[i]]);
+            if (total > 0.0)
+                for (int i = 0; i < count; ++i)
+                    observation(k, loPartials[i], k+12, hiPartials[i],
+                        energies[i]/total * pairWeight(k, loPartials[i], k+12, hiPartials[i]));
+        }
+        if (k+7 < n) observation(k, 3, k+7, 2, 0.35 * pairWeight(k, 3, k+7, 2));
+        if (k+5 < n) observation(k, 4, k+5, 3, 0.28 * pairWeight(k, 4, k+5, 3));
+        addTerm({{k, 1.0}}, base[k], muAnchor);
+    }
+    int breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
+    if (mParameters && mParameters->hasIntParameter("breakKeyIndex") &&
+        mParameters->getIntParameter("breakKeyIndex") > 0)
+        breakKey = mParameters->getIntParameter("breakKeyIndex");
+    breakKey = std::max(1, std::min(n-1, breakKey));
+    double alpha = 0.1;
+    if (mParameters && mParameters->hasDoubleParameter("breakAttenuation"))
+        alpha = std::max(0.0, std::min(1.0, mParameters->getDoubleParameter("breakAttenuation")));
+    for (int k = 1; k+1 < n; ++k)
+        addTerm({{k-1, 1.0}, {k, -2.0}, {k+1, 1.0}}, 0.0,
+            muSmooth * ((k == breakKey-1 || k == breakKey) ? alpha : 1.0));
+    // Projected Gauss-Seidel on the continuous box.
+    bool converged = false;
+    for (int iteration = 0; iteration < 10000 && !stopped(); ++iteration)
+    {
+        double change = 0.0;
+        for (int k = 0; k < n; ++k)
+        {
+            if (k == a4) continue;
+            double v = rhs[k];
+            for (int j = 0; j < n; ++j) if (j != k) v -= matrix[k][j] * p[j];
+            v = std::max(low[k], std::min(high[k], v / matrix[k][k]));
+            change = std::max(change, std::abs(v-p[k]));
+            p[k] = v;
+        }
+        if (change < 1e-10) { converged = true; break; }
+    }
+    if (!converged) return false;
+    for (int k = 0; k < n; ++k)
+    {
+        if (k == a4) continue;
+        const double lo = std::ceil(low[k]*10.0-1e-8)/10.0;
+        const double hi = std::floor(high[k]*10.0+1e-8)/10.0;
+        if (lo > hi) return false;
+        p[k] = std::max(lo, std::min(hi, std::round(p[k]*10.0)/10.0));
+    }
+    candidate.id = "C5-LS";
+    candidate.pitches = std::move(p);
+    return true;
+}
+
 bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& candidates,
     std::chrono::steady_clock::time_point deadline,
     const std::function<void()>& progressTick)
@@ -1801,6 +1949,10 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
         return true;
     };
 
+    const bool compactSeeds = mParameters && mParameters->hasStringParameter("searchMode")
+        && mParameters->getStringParameter("searchMode") == "compact";
+    if (compactSeeds)
+        return appendFamilyCandidate(c2, "C2");
     if (!appendFamilyCandidate(c1, "C1")) return false;
     if (!appendFamilyCandidate(c2, "C2")) return false;
     if (!appendFamilyCandidate(c3, "C3")) return false;
@@ -1829,9 +1981,16 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
     const double referenceLambda = 2e-5;
     const double lambdas[] = {1e-5, 2e-5};
     const double scales[] = {8.0, 4.0, 2.0, 1.0};
+    const bool multiScale = !mParameters || !mParameters->hasStringParameter("multiScale")
+        || mParameters->getStringParameter("multiScale") != "off";
+    const size_t firstScale = !multiScale ? 3 :
+        (mParameters && mParameters->hasStringParameter("multiScale")
+            && mParameters->getStringParameter("multiScale") == "medium" ? 1 : 0);
+    const bool compact = mParameters && mParameters->hasStringParameter("searchMode")
+        && mParameters->getStringParameter("searchMode") == "compact";
     const double acceptTol = 1e-10;
     std::vector<KeyShiftBank> banks(4);
-    for (size_t s = 0; s < banks.size(); ++s)
+    for (size_t s = firstScale; s < banks.size(); ++s)
     {
         if (stopped() || !banks[s].build(bankSources, mRecordedPitches,
             mollifierScale * scales[s], maxBassWidth)) return false;
@@ -2050,9 +2209,20 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         result.completed = false; result.evaluated = false;
         const auto start = Clock::now();
         const bool isM2 = method == "M2-PostCD" || method == "M2-PostA+";
-        for (size_t s = isM2 ? 3 : 0; s < 4; ++s)
+        const size_t startScale = isM2 ? 3 : firstScale;
+        for (size_t s = startScale; s < 4; ++s)
         {
             const double scale = mollifierScale * scales[s];
+            MessageHandler::send<MessageCaluclationProgress>(
+                MessageCaluclationProgress::CALCULATION_STATUS_UPDATED, 0.0,
+                QString("%1 · %2 · λ=%3 · %4 · échelle %5/%7 (×%6)")
+                    .arg(QString::fromStdString(id))
+                    .arg(QString::fromStdString(method))
+                    .arg(lambda, 0, 'g', 3)
+                    .arg(order == 5 ? "O5b" : "O1")
+                    .arg(static_cast<int>(s - startScale + 1))
+                    .arg(scales[s], 0, 'g', 3)
+                    .arg(static_cast<int>(4 - startScale)));
             const bool ok = atScale(s, [&]()
             {
                 bool ok = false;
@@ -2103,10 +2273,25 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         {
             for (const auto& seed : seeds)
             {
+                if (compact && (order != 1 || (seed.id != "C2" && seed.id != "C5-LS"))) continue;
                 if (stopped()) { candidates = std::move(results); return false; }
                 const std::string suffix = (lambda == 1e-5 ? "_L1" : "_L2")
                     + std::string(order == 1 ? "_O1" : "_O5b");
                 CandidateResult cdResult, aResult;
+                if (compact)
+                {
+                    if (!run(seed, "A+", seed.id + "_A+" + suffix, lambda, order, aResult))
+                    { candidates = std::move(results); return false; }
+                    results.push_back(std::move(aResult));
+                    continue;
+                }
+                if (seed.id == "C5-LS")
+                {
+                    if (!run(seed, "A+", seed.id + "_A+" + suffix, lambda, order, aResult))
+                    { candidates = std::move(results); return false; }
+                    results.push_back(aResult);
+                    continue;
+                }
                 if (!run(seed, "CD", seed.id + "_CD" + suffix, lambda, order, cdResult))
                 { candidates = std::move(results); return false; }
                 results.push_back(cdResult);
@@ -2189,8 +2374,13 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     std::vector<double> lambdaSchedule;
     const bool compareMethods = !mParameters || !mParameters->hasStringParameter("searchMode")
         || mParameters->getStringParameter("searchMode") != "standard";
-    const std::vector<double> mollifierScaleSchedule = compareMethods
-        ? std::vector<double>{8.0, 4.0, 2.0, 1.0} : std::vector<double>{1.0};
+    const bool useMultiScale = compareMethods && (!mParameters || !mParameters->hasStringParameter("multiScale")
+        || mParameters->getStringParameter("multiScale") != "off");
+    const bool mediumScale = useMultiScale && mParameters && mParameters->hasStringParameter("multiScale")
+        && mParameters->getStringParameter("multiScale") == "medium";
+    const std::vector<double> mollifierScaleSchedule = !useMultiScale
+        ? std::vector<double>{1.0} : mediumScale
+        ? std::vector<double>{4.0, 2.0, 1.0} : std::vector<double>{8.0, 4.0, 2.0, 1.0};
     if (mParameters)
     {
         if (mParameters->hasDoubleParameter("timeBudgetSeconds"))
@@ -2264,14 +2454,17 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         scheduleText.str().c_str(), scaleScheduleText.str().c_str());
     MessageHandler::send<MessageCaluclationProgress>(
         MessageCaluclationProgress::CALCULATION_METHOD_UPDATED, 0.0,
-        QString(compareMethods
-            ? "Comparaison CD / A+ / VarC / M2 · O1/O5b · λ=1e-5, 2e-5 · échelles 8/4/2/1 · tolérance ×%2 · fenêtre CD ±%1 c"
+        QString(compareMethods && mParameters && mParameters->hasStringParameter("searchMode")
+            && mParameters->getStringParameter("searchMode") == "compact"
+            ? "Comparaison C2 / C5-LS · A+ · O1 · λ=1e-5, 2e-5 · échelles [%5] · tolérance ×%2"
+            : compareMethods
+            ? "Comparaison CD / A+ / VarC / M2 / C5-LS · O1/O5b · λ=1e-5, 2e-5 · échelles [%5] · tolérance ×%2 · fenêtre CD ±%1 c"
             : "V2 déterministe · C0/C1/C2/C3/C3pc/C2pc · fenêtre ±%1 c · tolérance ×%2 · mollif. ×%3, cap %4 c · λ=[%5] · arrêt après %6 cycle(s) sans gain")
             .arg(windowCents, 0, 'f', 1)
             .arg(toleranceScale, 0, 'g', 3)
             .arg(mollifierScale, 0, 'g', 3)
             .arg(maxBassWidth, 0, 'g', 3)
-            .arg(QString::fromStdString(scheduleText.str()))
+            .arg(QString::fromStdString(compareMethods ? scaleScheduleText.str() : scheduleText.str()))
             .arg(maxNoGainCycles));
 
     double searchProgress = 0.15;
@@ -2296,6 +2489,19 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     std::vector<CandidateResult> candidates;
     const auto seedGenerationStart = Clock::now();
     const bool seedsComplete = generateCandidateSeeds(candidates, deadline, generationProgressTick);
+    if (seedsComplete)
+    {
+        CandidateResult leastSquares;
+        const auto lsStart = Clock::now();
+        if (computeLeastSquaresCandidate(leastSquares, deadline))
+        {
+            leastSquares.constructionSeconds = std::chrono::duration<double>(Clock::now() - lsStart).count();
+            LogI("C5-LS seed constructed in %.3f s", leastSquares.constructionSeconds);
+            candidates.push_back(std::move(leastSquares));
+        }
+        else
+            LogW("C5-LS seed unavailable or did not converge.");
+    }
     if (candidates.empty())
     {
         LogE("Candidate generation failed; falling back to C0.");
@@ -2335,7 +2541,9 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
             bankSources, mollifierScale, maxBassWidth, windowCents, maxNoGainCycles, deadline, [&]()
             {
                 ++finished;
-                setProgressAtLeast(0.60 + 0.36 * std::min(1.0, finished / 108.0));
+                const double total = mParameters && mParameters->hasStringParameter("searchMode")
+                    && mParameters->getStringParameter("searchMode") == "compact" ? 4.0 : 112.0;
+                setProgressAtLeast(0.60 + 0.36 * std::min(1.0, finished / total));
             });
         if (candidates.empty()) candidates = initialCandidates;
         if (!comparisonComplete)
