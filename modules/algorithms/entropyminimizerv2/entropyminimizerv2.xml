@@ -16,14 +16,36 @@
         <description><string>Comparison tests independent methods at fixed lambda values. Standard uses the lambda schedule.</string><string lang="fr">La comparaison teste les méthodes séparément à 1e-5 et 2e-5, avec les échelles 8, 4, 2, 1. M2 est évalué après CD et après A+ comme candidat distinct. Le journal conserve les résultats terminés. Le mode standard utilise la suite de lambda. La comparaison peut dépasser le plafond de durée.</string></description>
         <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
         <entry value="compact"><string>Compact comparison</string><string lang="fr">Comparaison compacte C2 et C5-LS</string></entry>
+        <entry value="postcompare"><string>Compare CD post-processing</string><string lang="fr">Comparer Final et post-traitements</string></entry>
+        <entry value="cutoffdiagnostic"><string>Upper cutoff diagnostic on existing curve</string><string lang="fr">Diagnostic de coupure sur la courbe existante</string></entry>
+        <entry value="bassdiagnostic"><string>Bass diagnostic on existing curve</string><string lang="fr">Diagnostic des graves sur la courbe existante</string></entry>
         <entry value="standard"><string>Standard search</string><string lang="fr">Recherche standard</string></entry>
+    </param>
+    <param id="comparisonLambda" type="list" default="production">
+        <label><string>Comparison lambda</string><string lang="fr">Lambda de comparaison</string></label>
+        <description><string>Fixed lambda values for comparison mode.</string><string lang="fr">Valeurs testées en comparaison et en mode compact. Le choix fort teste uniquement 5e-5.</string></description>
+        <entry value="production"><string>1e-5 and 2e-5</string><string lang="fr">1e-5 et 2e-5</string></entry>
+        <entry value="strong"><string>5e-5 only</string><string lang="fr">5e-5 seul</string></entry>
+        <entry value="all"><string>1e-5, 2e-5, 5e-5</string></entry>
     </param>
     <param id="multiScale" type="list" default="on">
         <label><string>Multi-scale</string><string lang="fr">Multi-échelle</string></label>
-        <description><string>Comparison mode mollifier schedule.</string><string lang="fr">Choisir les échelles du mollificateur en comparaison. Les candidats et les λ restent identiques. La recherche standard conserve ×1.</string></description>
+        <description><string>Comparison mode mollifier schedule.</string><string lang="fr">Choisir les échelles du mollificateur en comparaison. Comparer ×1, ×3 et ×4 lance trois recherches indépendantes pour chaque candidat et chaque λ. La recherche standard conserve ×1.</string></description>
         <entry value="off"><string>1 only</string><string lang="fr">×1 seul</string></entry>
+        <entry value="three"><string>3, 1</string><string lang="fr">×3 → ×1</string></entry>
         <entry value="medium"><string>4, 2, 1</string><string lang="fr">×4 → ×2 → ×1</string></entry>
+        <entry value="compare134"><string>Compare 1, 3 and 4</string><string lang="fr">Comparer ×1, ×3 et ×4</string></entry>
         <entry value="on"><string>8, 4, 2, 1</string><string lang="fr">×8 → ×4 → ×2 → ×1</string></entry>
+    </param>
+    <param id="upperCutoffHz" type="double" default="0.0" min="0.0" max="20000.0" slider="false" spinBox="true" precision="0">
+        <label><string>Motor upper cutoff (Hz)</string><string lang="fr">Coupure haute du moteur (Hz)</string></label>
+        <description><string>0 selects the automatic cutoff (1.13 times the highest equal-tempered frequency). Other values set the upper frequency limit for H_motor.</string><string lang="fr">0 conserve la coupure automatique (1,13 fois la fréquence tempérée de la dernière touche). Une valeur positive fixe la limite haute de H_moteur en Hz. Essais proposés : 8000 et 10000 Hz. H_commun conserve sa bande de référence.</string></description>
+    </param>
+    <param id="cutoffDiagnostic" type="list" default="off">
+        <label><string>Upper cutoff diagnostic</string><string lang="fr">Diagnostic de la coupure haute</string></label>
+        <description><string>Evaluate the selected fixed curve at several upper cutoffs and scan the last key. Results are saved in the run log.</string><string lang="fr">Évalue la courbe retenue à plusieurs coupures et balaie la dernière touche de ±10 cents. Les énergies par touche et les valeurs de H sont enregistrées dans le JSON. Aucun candidat supplémentaire n'est optimisé.</string></description>
+        <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
+        <entry value="on"><string>On</string><string lang="fr">Activé</string></entry>
     </param>
     <param id="windowCents" type="double" default="3.0" min="0.1" max="20.0" slider="true" spinBox="true" precision="1">
         <label><string>Local search window (cents)</string><string lang="fr">Fenêtre de recherche locale (cents)</string></label>

@@ -266,11 +266,10 @@ namespace entropyminimizerv2
         double shift, double factor, bool moteur) const
     {
         const int lowerCutoff = 100;
-        const int upperCutoff = std::min(
-            Key::NumberOfBins - 100,
-            MathTools::roundToInteger(Key::FrequencyToRealIndex(
-                mPiano->getEqualTempFrequency(
-                    mPiano->getKeyboard().getNumberOfKeys() - 1, 0, 440) * 1.13)));
+        const int upperCutoff = EntropyEvaluator::motorUpperCutoff(
+            mPiano->getEqualTempFrequency(
+                mPiano->getKeyboard().getNumberOfKeys() - 1, 0, 440) * 1.13,
+            mParams.upperCutoffHz);
         int q = static_cast<int>(std::floor(shift));
         double phi = shift - q;
         if (phi >= 1.0 - 1e-12) { ++q; phi = 0.0; }

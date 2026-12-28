@@ -29,6 +29,7 @@
 #include "core/messages/messagemodechanged.h"
 #include "core/messages/messageprojectfile.h"
 #include "core/messages/messagetuningcandidates.h"
+#include <QStringList>
 
 #include <QHBoxLayout>
 #include <QVBoxLayout>
@@ -391,14 +392,24 @@ void CalculationProgressGroup::updateCandidateDisplay(bool previewCurve)
         return;
     }
     const auto& candidate = mCandidates[static_cast<size_t>(mCandidateIndex)];
+    QStringList scales;
+    for (double scale : candidate.mollifierScales)
+        scales.append(QStringLiteral("×%1").arg(scale, 0, 'g', 4));
+    QString objectiveLabel = QStringLiteral("J");
+    if (candidate.selectionLambda != candidate.optimizationLambda)
+        objectiveLabel = tr("J (λ=%1)").arg(candidate.selectionLambda, 0, 'g', 4);
     mCandidateSummaryLabel->setText(
-        tr("Aperçu %1/%2 : %3   H moteur = %4   R_break = %5 cents²   J = %6")
+        tr("Aperçu %1/%2 : %3   λ = %4   Échelles = %5   H moteur = %6   R_break = %7 cents²   %8 = %9   Coupure = %10 Hz")
             .arg(mCandidateIndex + 1)
             .arg(static_cast<int>(mCandidates.size()))
             .arg(QString::fromStdString(candidate.id))
+            .arg(candidate.optimizationLambda, 0, 'g', 4)
+            .arg(scales.join(QStringLiteral(" → ")))
             .arg(candidate.hMoteur, 0, 'f', 6)
             .arg(candidate.rBreak, 0, 'f', 3)
-            .arg(candidate.objective, 0, 'f', 6));
+            .arg(objectiveLabel)
+            .arg(candidate.objective, 0, 'f', 6)
+            .arg(candidate.upperCutoffHz, 0, 'f', 0));
     const bool applied = mCandidateIndex == mAppliedCandidateIndex;
     mApplyCandidateButton->setText(applied ? tr("Courbe choisie") : tr("Choisir cette courbe"));
     mApplyCandidateButton->setEnabled(!applied);

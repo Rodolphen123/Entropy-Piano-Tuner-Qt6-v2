@@ -41,6 +41,7 @@
 #include "entropyevaluator.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/system/log.h"
 #include "core/math/mathtools.h"
@@ -48,6 +49,14 @@
 
 namespace entropyminimizerv2
 {
+
+int EntropyEvaluator::motorUpperCutoff(double highestFrequency, double configuredHz)
+{
+    const double frequency = std::isfinite(configuredHz) && configuredHz > 0.0
+        ? configuredHz : highestFrequency;
+    return std::clamp(MathTools::roundToInteger(Key::FrequencyToRealIndex(frequency)),
+        101, Key::NumberOfBins - 100);
+}
 
 //-----------------------------------------------------------------------------
 //                          Constructor / destructor
@@ -79,9 +88,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
     const double highestFrequency =
         localPiano.getEqualTempFrequency(N - 1, 0, 440) * 1.13;
     mLowerCutoff = 100;
-    mUpperCutoff = std::min(
-        Key::NumberOfBins - 100,
-        MathTools::roundToInteger(Key::FrequencyToRealIndex(highestFrequency)));
+    mUpperCutoff = motorUpperCutoff(highestFrequency, params.upperCutoffHz);
 
     AuditoryPreprocessing AP(localPiano);
 

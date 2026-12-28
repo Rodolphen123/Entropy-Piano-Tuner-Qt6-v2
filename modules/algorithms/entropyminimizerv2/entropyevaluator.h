@@ -69,7 +69,10 @@ public:
         double mollifierScale           = 1.0;
         double maxBassWidth             = 50.0;
         double breakAttenuation         = 0.1;
+        double upperCutoffHz            = 0.0; // 0 = automatic
     };
+
+    static int motorUpperCutoff(double highestFrequency, double configuredHz);
 
     explicit EntropyEvaluator(const Piano &piano);
     ~EntropyEvaluator();

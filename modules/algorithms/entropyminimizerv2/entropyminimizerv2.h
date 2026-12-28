@@ -58,7 +58,7 @@ protected:
 private:
     bool performAuditoryPreprocessing();
 
-    void ComputeInitialTuningCurve ();
+    void ComputeInitialTuningCurve (bool updateDisplay = true);
     void minimizeEntropy ();
     void minimizeEntropyDeterministic();
 
@@ -111,7 +111,8 @@ private:
         std::chrono::steady_clock::time_point deadline,
         double& entropy, double& curvature,
         const std::function<void()>& progressTick = {},
-        bool coordinatesOnly = false, int sweepOrder = 1, int maxSweeps = 0);
+        bool coordinatesOnly = false, int sweepOrder = 1, int maxSweeps = 0,
+        double coordinateStep = 0.1);
     bool runCandidateComparison(std::vector<CandidateResult>& candidates,
         const std::vector<const Key::SpectrumType*>& bankSources,
         double mollifierScale, double maxBassWidth, double windowCents,

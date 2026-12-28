@@ -26,6 +26,10 @@ struct TuningCandidateSummary
     double hCommun = 0.0;
     double rBreak = 0.0;
     double objective = 0.0;
+    double optimizationLambda = 0.0;
+    double selectionLambda = 0.0;
+    double upperCutoffHz = 0.0;
+    std::vector<double> mollifierScales;
     bool commonEntropyAvailable = false;
 };
 
