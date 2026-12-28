@@ -863,9 +863,9 @@ void EntropyMinimizer::ComputeInitialTuningCurve (bool updateDisplay)
     for (int k=numberA3-1; k>=0; k--)
     {
         double pitch63 = mInitialPitch[k+12] + cents(k+12,3) -cents(k,6);
-        double pitch105 = mInitialPitch[k+12] + cents(k+12,5) -cents(k,10);
+        double pitch84 = mInitialPitch[k+12] + cents(k+12,4) -cents(k,8);
         double fraction = 1.0*k/numberA3;
-        setValue(k,pitch63*fraction+pitch105*(1-fraction));
+        setValue(k,pitch63*fraction+pitch84*(1-fraction));
     }
 
     // ===== DIAGNOSTIC TEMPORAIRE : chaîne d'extension à droite =====
