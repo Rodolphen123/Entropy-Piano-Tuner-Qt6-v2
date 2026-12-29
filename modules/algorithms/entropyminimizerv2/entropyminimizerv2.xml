@@ -11,7 +11,7 @@
         <string lang="de">Dieser Algorithmus minimiert die Entropie des überlagerten Spektrums aller Tasten (siehe Bedienungsanleitung).</string>
         <string lang="zh">算法是所有键叠加频谱熵的最小化（参见用户手册）.</string>
     </description>
-    <param id="searchMode" type="list" default="comparison">
+    <param id="searchMode" type="list" default="postcompare">
         <label><string>Search mode</string><string lang="fr">Mode de recherche</string></label>
         <description><string>Comparison tests independent methods at fixed lambda values. Standard uses the lambda schedule.</string><string lang="fr">La comparaison teste les méthodes séparément à 1e-5 et 2e-5, avec les échelles 8, 4, 2, 1. M2 est évalué après CD et après A+ comme candidat distinct. Le journal conserve les résultats terminés. Le mode standard utilise la suite de lambda. La comparaison peut dépasser le plafond de durée.</string></description>
         <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
@@ -21,14 +21,29 @@
         <entry value="bassdiagnostic"><string>Bass diagnostic on existing curve</string><string lang="fr">Diagnostic des graves sur la courbe existante</string></entry>
         <entry value="standard"><string>Standard search</string><string lang="fr">Recherche standard</string></entry>
     </param>
-    <param id="comparisonLambda" type="list" default="production">
+    <param id="comparisonLambda" type="list" default="all">
         <label><string>Comparison lambda</string><string lang="fr">Lambda de comparaison</string></label>
         <description><string>Fixed lambda values for comparison mode.</string><string lang="fr">Valeurs testées en comparaison et en mode compact. Le choix fort teste uniquement 5e-5.</string></description>
         <entry value="production"><string>1e-5 and 2e-5</string><string lang="fr">1e-5 et 2e-5</string></entry>
         <entry value="strong"><string>5e-5 only</string><string lang="fr">5e-5 seul</string></entry>
         <entry value="all"><string>1e-5, 2e-5, 5e-5</string></entry>
     </param>
-    <param id="multiScale" type="list" default="on">
+    <param id="lambda" type="double" default="2e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
+        <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
+        <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. En recherche standard, ce réglage est utilisé si « Suite de lambda » est vide. En comparaison, les valeurs 1e-5 et 2e-5 sont fixes.</string></description>
+    </param>
+    <param id="lambdaSchedule" type="list" default="">
+        <label><string>Lambda continuation schedule</string><string lang="fr">Suite de lambda (continuation)</string></label>
+        <description><string>Each pass starts from the previous curve. The default starts at 1e-5 and ends at 2e-5, regularizing curvature from the first pass. An empty schedule uses the scalar lambda.</string><string lang="fr">Chaque passe reprend la courbe précédente. Le défaut commence à 1e-5 et finit à 2e-5 pour régulariser la courbure dès la première passe. Le départ à 0 reste disponible pour comparer avec V1. Une suite vide utilise le réglage lambda seul. Avec 6 candidats, le défaut représente 12 passes globales, plus leur construction.</string></description>
+        <entry value=""><string>Single scalar lambda</string><string lang="fr">Une passe avec lambda</string></entry>
+        <entry value="1e-5,2e-5"><string>1e-5 to 2e-5 (default, 2 passes)</string><string lang="fr">De 1e-5 à 2e-5 (défaut, 2 passes)</string></entry>
+        <entry value="0,5e-6,2e-5"><string>0 to 2e-5 (V1 comparison, 3 passes)</string><string lang="fr">De 0 à 2e-5 (comparaison V1, 3 passes)</string></entry>
+        <entry value="0,5e-6,1e-5"><string>0 to 1e-5 (reference, 3 passes)</string><string lang="fr">De 0 à 1e-5 (référence, 3 passes)</string></entry>
+        <entry value="5e-6,2e-5"><string>5e-6 to 2e-5 (2 passes, with regularization)</string><string lang="fr">De 5e-6 à 2e-5 (2 passes, avec lissage)</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5"><string>Exploratory continuation to 5e-5</string><string lang="fr">Exploration jusqu'à 5e-5 (4 passes)</string></entry>
+        <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Exploratory continuation to 1e-4</string><string lang="fr">Exploration jusqu'à 1e-4 (5 passes)</string></entry>
+    </param>
+    <param id="multiScale" type="list" default="compare134">
         <label><string>Multi-scale</string><string lang="fr">Multi-échelle</string></label>
         <description><string>Comparison mode mollifier schedule.</string><string lang="fr">Choisir les échelles du mollificateur en comparaison. Comparer ×1, ×3 et ×4 lance trois recherches indépendantes pour chaque candidat et chaque λ. La recherche standard conserve ×1.</string></description>
         <entry value="off"><string>1 only</string><string lang="fr">×1 seul</string></entry>
@@ -37,16 +52,34 @@
         <entry value="compare134"><string>Compare 1, 3 and 4</string><string lang="fr">Comparer ×1, ×3 et ×4</string></entry>
         <entry value="on"><string>8, 4, 2, 1</string><string lang="fr">×8 → ×4 → ×2 → ×1</string></entry>
     </param>
-    <param id="upperCutoffHz" type="double" default="0.0" min="0.0" max="20000.0" slider="false" spinBox="true" precision="0">
-        <label><string>Motor upper cutoff (Hz)</string><string lang="fr">Coupure haute du moteur (Hz)</string></label>
-        <description><string>0 selects the automatic cutoff (1.13 times the highest equal-tempered frequency). Other values set the upper frequency limit for H_motor.</string><string lang="fr">0 conserve la coupure automatique (1,13 fois la fréquence tempérée de la dernière touche). Une valeur positive fixe la limite haute de H_moteur en Hz. Essais proposés : 8000 et 10000 Hz. H_commun conserve sa bande de référence.</string></description>
-    </param>
-    <param id="cutoffDiagnostic" type="list" default="off">
-        <label><string>Upper cutoff diagnostic</string><string lang="fr">Diagnostic de la coupure haute</string></label>
-        <description><string>Evaluate the selected fixed curve at several upper cutoffs and scan the last key. Results are saved in the run log.</string><string lang="fr">Évalue la courbe retenue à plusieurs coupures et balaie la dernière touche de ±10 cents. Les énergies par touche et les valeurs de H sont enregistrées dans le JSON. Aucun candidat supplémentaire n'est optimisé.</string></description>
-        <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
-        <entry value="on"><string>On</string><string lang="fr">Activé</string></entry>
-    </param>
+	<param id="scale" type="double" default="1.0" min="0.1" max="10.0" slider="true" spinBox="true" precision="2">
+		<label>
+			<string>Mollifier scale</string>
+			<string lang="fr">Échelle du mollificateur</string>
+			<string lang="de">Mollifikator-Skala</string>
+			<string lang="zh">软化器缩放</string>
+		</label>
+		<description>
+			<string>Scale factor for the mollifier width. 1.0 reproduces the legacy behaviour.</string>
+            <string lang="fr">Facteur appliqué à la largeur du mollificateur. En mode comparaison, les échelles relatives sont 8, 4, 2 et 1. Le facteur modifie les spectres, H et la courbe. À laisser à 1,0 pour les comparaisons normales.</string>
+			<string lang="de">Skalierungsfaktor für die Breite des Mollifikators. 1.0 reproduziert das bisherige Verhalten.</string>
+			<string lang="zh">软化器宽度的缩放因子。1.0 表示保持原有行为。</string>
+		</description>
+	</param>
+	<param id="maxBassWidth" type="double" default="50.0" min="1.0" max="500.0" slider="true" spinBox="true" precision="1">
+		<label>
+			<string>Max bass width (cents)</string>
+			<string lang="fr">Largeur maximale dans les basses (cents)</string>
+			<string lang="de">Max. Bassbreite (Cent)</string>
+			<string lang="zh">最大低音宽度（音分）</string>
+		</label>
+		<description>
+			<string>Maximum mollifier width in the bass, in cents. 1e9 disables the cap (legacy behaviour).</string>
+			<string lang="fr">Plafond de largeur du mollificateur dans le grave. Il agit sur le lissage spectral et peut modifier H ; il ne réduit pas directement le nombre de passes. Garder 50,0 pour les essais comparables.</string>
+			<string lang="de">Maximale Mollifikatorbreite im Bass, in Cent. 1e9 deaktiviert die Begrenzung (bisheriges Verhalten).</string>
+			<string lang="zh">低音区软化器的最大宽度，单位为音分。1e9 表示不限制（原有行为）。</string>
+		</description>
+	</param>
     <param id="windowCents" type="double" default="3.0" min="0.1" max="20.0" slider="true" spinBox="true" precision="1">
         <label><string>Local search window (cents)</string><string lang="fr">Fenêtre de recherche locale (cents)</string></label>
         <description><string>Maximum coordinate move radius per VNS cycle, bounded by the tolerance around the initial reference tuning curve.</string><string lang="fr">Rayon maximal testé autour de la position courante lors d'un cycle. La recherche reste limitée par la tolérance autour de la courbe initiale de référence. Une fenêtre plus large explore davantage de positions et peut ralentir le calcul. Valeur conseillée pour comparer les essais : 3,0.</string></description>
@@ -63,70 +96,6 @@
         <label><string>Cycles without improvement</string><string lang="fr">Cycles sans amélioration avant arrêt</string></label>
         <description><string>Stop a VNS pass after this many complete cycles without a better objective value.</string><string lang="fr">Nombre de cycles complets sans baisse de J avant d'arrêter une passe. Un cycle comprend les déplacements de notes, les essais de groupes harmoniques et les translations de sections. Une amélioration remet ce compteur à zéro. 1 est le réglage rapide actuel ; augmenter la valeur peut explorer plus longtemps et ralentir fortement le calcul.</string></description>
     </param>
-    <param id="lambda" type="double" default="2e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
-        <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
-        <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. En recherche standard, ce réglage est utilisé si « Suite de lambda » est vide. En comparaison, les valeurs 1e-5 et 2e-5 sont fixes.</string></description>
-    </param>
-    <param id="lambdaSchedule" type="list" default="1e-5,2e-5">
-        <label><string>Lambda continuation schedule</string><string lang="fr">Suite de lambda (continuation)</string></label>
-        <description><string>Each pass starts from the previous curve. The default starts at 1e-5 and ends at 2e-5, regularizing curvature from the first pass. An empty schedule uses the scalar lambda.</string><string lang="fr">Chaque passe reprend la courbe précédente. Le défaut commence à 1e-5 et finit à 2e-5 pour régulariser la courbure dès la première passe. Le départ à 0 reste disponible pour comparer avec V1. Une suite vide utilise le réglage lambda seul. Avec 6 candidats, le défaut représente 12 passes globales, plus leur construction.</string></description>
-        <entry value=""><string>Single scalar lambda</string><string lang="fr">Une passe avec lambda</string></entry>
-        <entry value="1e-5,2e-5"><string>1e-5 to 2e-5 (default, 2 passes)</string><string lang="fr">De 1e-5 à 2e-5 (défaut, 2 passes)</string></entry>
-        <entry value="0,5e-6,2e-5"><string>0 to 2e-5 (V1 comparison, 3 passes)</string><string lang="fr">De 0 à 2e-5 (comparaison V1, 3 passes)</string></entry>
-        <entry value="0,5e-6,1e-5"><string>0 to 1e-5 (reference, 3 passes)</string><string lang="fr">De 0 à 1e-5 (référence, 3 passes)</string></entry>
-        <entry value="5e-6,2e-5"><string>5e-6 to 2e-5 (2 passes, with regularization)</string><string lang="fr">De 5e-6 à 2e-5 (2 passes, avec lissage)</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5"><string>Exploratory continuation to 5e-5</string><string lang="fr">Exploration jusqu'à 5e-5 (4 passes)</string></entry>
-        <entry value="0,5e-6,2e-5,5e-5,1e-4"><string>Exploratory continuation to 1e-4</string><string lang="fr">Exploration jusqu'à 1e-4 (5 passes)</string></entry>
-    </param>
-    <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
-        <label><string>Break curvature weight</string><string lang="fr">Atténuation de courbure au Break</string></label>
-        <description><string>Curvature weight for the two second-difference terms spanning the Break.</string><string lang="fr">Facteur appliqué aux deux termes de R_break qui traversent la rupture entre cordes filées et cordes nues. 0 les ignore, 1 ne les atténue pas ; 0,1 est le défaut. L'effet sur la recherche dépend aussi de lambda. R_break reste affiché même si lambda vaut 0.</string></description>
-    </param>
-    <param id="entropy" type="double" default="0" slider="false" spinBox="false" lineEdit="true" precision="6" readOnly="true" updateInterval="500">
-        <label>
-            <string>Entropy</string>
-            <string lang="fr">Entropie calculée</string>
-            <string lang="de">Entropie</string>
-            <string lang="zh">熵</string>
-        </label>
-        <description>
-            <string>This value displays the current computed value of the entropy. A value of 0 states that there was no calculation yet.</string>
-            <string lang="fr">Valeur de H_moteur pour la courbe calculée. C'est une sortie en lecture seule, pas un réglage. 0 signifie qu'aucun résultat n'a encore été enregistré.</string>
-            <string lang="de">Dieser Wert zeigt den aktuell berechneten Wert der Entropie an. Ein Wert von 0 besagt, dass noch keine Berechnung durchgeführt wurde.</string>
-            <string lang="zh">该值显示熵的当前计算值。值为0表示没有计算。</string>
-        </description>
-    </param>
-
-	<param id="scale" type="double" default="1.0" min="0.1" max="10.0" slider="true" spinBox="true" precision="2">
-		<label>
-			<string>Mollifier scale</string>
-			<string lang="fr">Échelle du mollificateur</string>
-			<string lang="de">Mollifikator-Skala</string>
-			<string lang="zh">软化器缩放</string>
-		</label>
-		<description>
-			<string>Scale factor for the mollifier width. 1.0 reproduces the legacy behaviour.</string>
-            <string lang="fr">Facteur appliqué à la largeur du mollificateur. En mode comparaison, les échelles relatives sont 8, 4, 2 et 1. Le facteur modifie les spectres, H et la courbe. À laisser à 1,0 pour les comparaisons normales.</string>
-			<string lang="de">Skalierungsfaktor für die Breite des Mollifikators. 1.0 reproduziert das bisherige Verhalten.</string>
-			<string lang="zh">软化器宽度的缩放因子。1.0 表示保持原有行为。</string>
-		</description>
-	</param>
-
-	<param id="maxBassWidth" type="double" default="50.0" min="1.0" max="500.0" slider="true" spinBox="true" precision="1">
-		<label>
-			<string>Max bass width (cents)</string>
-			<string lang="fr">Largeur maximale dans les basses (cents)</string>
-			<string lang="de">Max. Bassbreite (Cent)</string>
-			<string lang="zh">最大低音宽度（音分）</string>
-		</label>
-		<description>
-			<string>Maximum mollifier width in the bass, in cents. 1e9 disables the cap (legacy behaviour).</string>
-			<string lang="fr">Plafond de largeur du mollificateur dans le grave. Il agit sur le lissage spectral et peut modifier H ; il ne réduit pas directement le nombre de passes. Garder 50,0 pour les essais comparables.</string>
-			<string lang="de">Maximale Mollifikatorbreite im Bass, in Cent. 1e9 deaktiviert die Begrenzung (bisheriges Verhalten).</string>
-			<string lang="zh">低音区软化器的最大宽度，单位为音分。1e9 表示不限制（原有行为）。</string>
-		</description>
-	</param>
-
 	<param id="breakKeyIndex" type="int" default="0" min="0" max="127" slider="true" spinBox="true">
 		<label>
 			<string>Break key index</string>
@@ -141,6 +110,10 @@
 			<string lang="zh">第一根裸弦的键索引。键 [0 .. breakKeyIndex-1] 为缠弦低音，键 [breakKeyIndex .. N-1] 为裸弦。ln(B) 的稳健拟合在每个分段上独立进行。0 表示使用钢琴信息中的 numberOfBassKeys（默认）。</string>
 		</description>
 	</param>
+    <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
+        <label><string>Break curvature weight</string><string lang="fr">Atténuation de courbure au Break</string></label>
+        <description><string>Curvature weight for the two second-difference terms spanning the Break.</string><string lang="fr">Facteur appliqué aux deux termes de R_break qui traversent la rupture entre cordes filées et cordes nues. 0 les ignore, 1 ne les atténue pas ; 0,1 est le défaut. L'effet sur la recherche dépend aussi de lambda. R_break reste affiché même si lambda vaut 0.</string></description>
+    </param>
 
 	<param id="inharmonicityPolicy" type="list" default="keep">
 		<label>
@@ -169,7 +142,36 @@
 		</entry>
 	</param>
 
-	<param id="highFrequencyPeaksPolicy" type="list" default="complement">
+    <param id="initialBassMethod" type="list" default="bisB">
+        <label><string>Initial bass curve</string><string lang="fr">Courbe initiale des graves</string></label>
+        <description><string>Choose the bass octave extension.</string><string lang="fr">C13-bis-B utilise les rapports 6:3 et 8:4. L'ancienne méthode conserve 6:3 et 10:5 pour les comparaisons.</string></description>
+        <entry value="bisB"><string>C13-bis-B (6:3 / 8:4)</string><string lang="fr">C13-bis-B (6:3 / 8:4)</string></entry>
+        <entry value="legacy"><string>Legacy (6:3 / 10:5)</string><string lang="fr">Ancienne méthode (6:3 / 10:5)</string></entry>
+    </param>
+
+    <param id="bassLowPartialsPolicy" type="list" default="inject_n13">
+        <label><string>Bass low partials</string><string lang="fr">Partiels graves</string></label>
+        <description><string>Experimental low-partial reinforcement.</string><string lang="fr">Injection expérimentale des partiels 1 à 3 sous le Break lorsque la fondamentale brute est faible.</string></description>
+        <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
+        <entry value="inject_n13"><string>Reinforce partials 1–3</string><string lang="fr">Renforcer les partiels 1 à 3</string></entry>
+    </param>
+
+    <param id="bassLowPartialsWeight" type="double" default="0.20" min="0.0" max="0.5" slider="false" spinBox="true" precision="2">
+        <label><string>Bass fundamental weight</string><string lang="fr">Poids de la fondamentale grave</string></label>
+        <description><string>Relative weight of the bass fundamental.</string><string lang="fr">Poids du premier partiel par rapport à l'énergie du spectre après SPLA, avant complément.</string></description>
+    </param>
+
+
+    <param id="bassLowPartialsExponent" type="double" default="1.4" min="0.0" max="3.0" slider="false" spinBox="true" precision="2">
+        <label><string>Bass partial decay</string><string lang="fr">Décroissance des partiels graves</string></label>
+        <description><string>Controls the decrease of the reinforcement for higher partials.</string><string lang="fr">Une valeur plus élevée réduit davantage le poids des deuxième et troisième partiels.</string></description>
+    </param>
+
+    <param id="bassLowPartialsRawRatioThreshold" type="double" default="0.20" min="0.0" max="1.0" slider="false" spinBox="true" precision="2">
+        <label><string>Raw fundamental threshold</string><string lang="fr">Seuil brut de la fondamentale grave</string></label>
+        <description><string>Reinforce below this raw energy fraction.</string><string lang="fr">Déclenche le renforcement si la bande ±40 bins autour de la fondamentale contient moins de cette fraction de l'énergie brute.</string></description>
+    </param>
+	<param id="highFrequencyPeaksPolicy" type="list" default="t4">
 		<label>
 			<string>High-frequency peaks policy</string>
 			<string lang="fr">Traitement des pics de haute fréquence</string>
@@ -178,7 +180,7 @@
 		</label>
 		<description>
 			<string>How to handle the spectral lines above 5 kHz. "complement" (default): keep the measured spectrum, and only reinforce it where the synthetic model is stronger (spectrum = max(measured, synthetic)), above 5 kHz only. A4 is never cancelled. "off": do nothing. "legacy": overwrite the measured partials 2..6 by the synthetic model (old behaviour, cancels A4).</string>
-			<string lang="fr">Au-dessus de 5 kHz, « Compléter » conserve le spectre mesuré et ajoute seulement les pics plus forts du modèle ; c'est le défaut. « Désactivé » n'ajoute rien. « Ancien remplacement » remplace certains partiels mesurés par le modèle et peut supprimer des données utiles. Ce réglage change H, pas le nombre de passes.</string>
+			<string lang="fr">Au-dessus de 5 kHz, « Compléter » conserve le spectre mesuré et ajoute seulement les pics plus forts du modèle ; c'est le défaut. « Désactivé » n'ajoute rien. « T4 » ajoute au complément une fondamentale synthétique lorsque moins de 20 % de l'énergie brute se trouve dans la bande de 40 bins autour de la fondamentale. Le poids se règle séparément. « Ancien remplacement » peut supprimer des données utiles. Ce réglage change H, pas le nombre de passes.</string>
 			<string lang="de">Behandlung der Spektrallinien über 5 kHz. "complement" (Standard): gemessenes Spektrum beibehalten und nur dort verstärken, wo das synthetische Modell stärker ist (spectrum = max(gemessen, synthetisch)), nur über 5 kHz. A4 wird nie annulliert. "off": nichts tun. "legacy": gemessene Partialtöne 2..6 durch das synthetische Modell überschreiben (altes Verhalten, annulliert A4).</string>
 			<string lang="zh">如何处理 5 kHz 以上的谱线。"complement"（默认）：保留测得频谱，仅在合成模型更强处增强（spectrum = max(测量值, 合成值)），且仅在 5 kHz 以上。A4 永不归零。"off"：不处理。"legacy"：用合成模型覆盖测得的 2..6 次分音（旧行为，会将 A4 归零）。</string>
 		</description>
@@ -187,6 +189,10 @@
 			<string lang="fr">Compléter (maximum au-dessus de 5 kHz)</string>
 			<string lang="de">Ergänzen (max, über 5 kHz)</string>
 			<string lang="zh">补充（取最大，5 kHz 以上）</string>
+		</entry>
+		<entry value="t4">
+			<string>Complement + T4 fundamental (experimental)</string>
+			<string lang="fr">Compléter + fondamentale T4 (expérimental)</string>
 		</entry>
 		<entry value="off">
 			<string>Off (do nothing)</string>
@@ -201,5 +207,35 @@
 			<string lang="zh">旧版（覆盖，会将 A4 归零）</string>
 		</entry>
 	</param>
+    <param id="t4Weight" type="double" default="0.20" min="0.0" max="1.0" slider="false" spinBox="true" precision="2">
+        <label><string>T4 fundamental weight</string><string lang="fr">Poids de la fondamentale T4</string></label>
+        <description><string>Experimental fundamental reinforcement weight.</string><string lang="fr">Poids de l'injection T4 sur les touches dont la fondamentale brute est faible. Défaut 0,20. Actif uniquement avec le traitement T4.</string></description>
+    </param>
+    <param id="upperCutoffHz" type="double" default="8000.0" min="0.0" max="20000.0" slider="false" spinBox="true" precision="0">
+        <label><string>Motor upper cutoff (Hz)</string><string lang="fr">Coupure haute du moteur (Hz)</string></label>
+        <description><string>8000 Hz is the default upper limit for H_motor. 0 selects the automatic cutoff (1.13 times the highest equal-tempered frequency).</string><string lang="fr">8000 Hz est la limite haute par défaut de H_moteur. 0 conserve la coupure automatique (1,13 fois la fréquence tempérée de la dernière touche). H_commun conserve sa bande de référence.</string></description>
+    </param>
+
+    <param id="cutoffDiagnostic" type="list" default="off">
+        <label><string>Upper cutoff diagnostic</string><string lang="fr">Diagnostic de la coupure haute</string></label>
+        <description><string>Evaluate the selected fixed curve at several upper cutoffs and scan the last key. Results are saved in the run log.</string><string lang="fr">Évalue la courbe retenue à plusieurs coupures et balaie la dernière touche de ±10 cents. Les énergies par touche et les valeurs de H sont enregistrées dans le JSON. Aucun candidat supplémentaire n'est optimisé.</string></description>
+        <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
+        <entry value="on"><string>On</string><string lang="fr">Activé</string></entry>
+    </param>
+
+    <param id="entropy" type="double" default="0" slider="false" spinBox="false" lineEdit="true" precision="6" readOnly="true" updateInterval="500">
+        <label>
+            <string>Entropy</string>
+            <string lang="fr">Entropie calculée</string>
+            <string lang="de">Entropie</string>
+            <string lang="zh">熵</string>
+        </label>
+        <description>
+            <string>This value displays the current computed value of the entropy. A value of 0 states that there was no calculation yet.</string>
+            <string lang="fr">Valeur de H_moteur pour la courbe calculée. C'est une sortie en lecture seule, pas un réglage. 0 signifie qu'aucun résultat n'a encore été enregistré.</string>
+            <string lang="de">Dieser Wert zeigt den aktuell berechneten Wert der Entropie an. Ein Wert von 0 besagt, dass noch keine Berechnung durchgeführt wurde.</string>
+            <string lang="zh">该值显示熵的当前计算值。值为0表示没有计算。</string>
+        </description>
+    </param>
 
 </algorithm>

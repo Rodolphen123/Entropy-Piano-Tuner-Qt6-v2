@@ -183,7 +183,7 @@ void EntropyMinimizer::algorithmWorkerFunction()
         }
     }
     const double configuredCutoff = mParameters && mParameters->hasDoubleParameter("upperCutoffHz")
-        ? mParameters->getDoubleParameter("upperCutoffHz") : 0.0;
+        ? mParameters->getDoubleParameter("upperCutoffHz") : 8000.0;
     mUpperCutoff = EntropyEvaluator::motorUpperCutoff(
         mPiano.getEqualTempFrequency(mNumberOfKeys - 1, 0, 440) * 1.13, configuredCutoff);
     LogI("EntropyMinimizerV2: upper cutoff = %.1f Hz (%s)",
@@ -358,6 +358,7 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         int policy = 2;
         if (pol == "off")         policy = 1;
         else if (pol == "legacy") policy = 0;
+        else if (pol == "t4") policy = 3;
         else if (pol != "complement")
         {
             LogW("EntropyMinimizerV2: highFrequencyPeaksPolicy '%s' inconnue, "
@@ -385,6 +386,22 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
     std::vector<Key::SpectrumType> rawSpectra;
     rawSpectra.reserve(mNumberOfKeys);
     for (const auto& key : mKeys) rawSpectra.push_back(key.getSpectrum());
+
+    const double t4Weight = mParameters && mParameters->hasDoubleParameter("t4Weight")
+        ? mParameters->getDoubleParameter("t4Weight") : 0.20;
+    AP.setT4Options(t4Weight, mUpperCutoff);
+    const bool bassPartialsEnabled = !mParameters || !mParameters->hasStringParameter("bassLowPartialsPolicy")
+        || mParameters->getStringParameter("bassLowPartialsPolicy") == "inject_n13";
+    const auto bassOption = [this](const char* id, double fallback)
+    {
+        return mParameters && mParameters->hasDoubleParameter(id) ? mParameters->getDoubleParameter(id) : fallback;
+    };
+    const double bassWeight = bassOption("bassLowPartialsWeight", 0.20);
+    const double bassExponent = bassOption("bassLowPartialsExponent", 1.4);
+    const double bassThreshold = bassOption("bassLowPartialsRawRatioThreshold", 0.20);
+    AP.setBassLowPartialsOptions(bassPartialsEnabled, bassWeight, bassExponent, bassThreshold);
+    if (AP.getHighFrequencyPeaksPolicy() == 3 || bassPartialsEnabled)
+        AP.captureRawFundamentalFractions(rawSpectra);
 
     // L'extrapolation de B invalide le cache via setMeasuredInharmonicity().
     // Le sauvegarder temporairement permet de le valider avec le B effectif.
@@ -489,6 +506,7 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
 #endif // CONFIG_ENABLE_XMGRACE
 
     LogI("EntropyMinimizerV2: Amend high-frequency spectral lines");
+    AP.improveBassLowPartials(&spectrumCalculateNeedsProcessing);
     AP.improveHighFrequencyPeaks(&spectrumCalculateNeedsProcessing);
 
     LogI("EntropyMinimizerV2: Mollify spectral lines");
@@ -515,13 +533,19 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         // etc.) ; les relire ici comme des int rétablirait silencieusement
         // les défauts dans EntropyEvaluatorManager.
         evalParams.highFrequencyPeaksPolicy = AP.getHighFrequencyPeaksPolicy();
+        evalParams.t4Weight = mParameters && mParameters->hasDoubleParameter("t4Weight")
+            ? mParameters->getDoubleParameter("t4Weight") : 0.20;
+        evalParams.bassLowPartialsEnabled = bassPartialsEnabled;
+        evalParams.bassLowPartialsWeight = bassWeight;
+        evalParams.bassLowPartialsExponent = bassExponent;
+        evalParams.bassLowPartialsRawRatioThreshold = bassThreshold;
         evalParams.inharmonicityPolicy = AP.getInharmonicityPolicy();
         evalParams.breakKeyIndex = mParameters->hasIntParameter("breakKeyIndex")
             ? mParameters->getIntParameter("breakKeyIndex") : 0;
         evalParams.mollifierScale = mParameters->getDoubleParameter("scale");
         evalParams.maxBassWidth = mParameters->getDoubleParameter("maxBassWidth");
         evalParams.upperCutoffHz = mParameters->hasDoubleParameter("upperCutoffHz")
-            ? mParameters->getDoubleParameter("upperCutoffHz") : 0.0;
+            ? mParameters->getDoubleParameter("upperCutoffHz") : 8000.0;
         evalParams.breakAttenuation = mParameters->hasDoubleParameter("breakAttenuation")
             ? mParameters->getDoubleParameter("breakAttenuation") : 0.1;
 
@@ -860,12 +884,16 @@ void EntropyMinimizer::ComputeInitialTuningCurve (bool updateDisplay)
     }
 
     // Extend the curve to the left by iteration:
+    const bool legacyBass = mParameters && mParameters->hasStringParameter("initialBassMethod")
+        && mParameters->getStringParameter("initialBassMethod") == "legacy";
     for (int k=numberA3-1; k>=0; k--)
     {
         double pitch63 = mInitialPitch[k+12] + cents(k+12,3) -cents(k,6);
-        double pitch84 = mInitialPitch[k+12] + cents(k+12,4) -cents(k,8);
+        double bassAlternative = legacyBass
+            ? mInitialPitch[k+12] + cents(k+12,5) - cents(k,10)
+            : mInitialPitch[k+12] + cents(k+12,4) - cents(k,8);
         double fraction = 1.0*k/numberA3;
-        setValue(k,pitch63*fraction+pitch84*(1-fraction));
+        setValue(k,pitch63*fraction+bassAlternative*(1-fraction));
     }
 
     // ===== DIAGNOSTIC TEMPORAIRE : chaîne d'extension à droite =====

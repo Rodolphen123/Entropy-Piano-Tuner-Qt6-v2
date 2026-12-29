@@ -30,6 +30,7 @@
 #include <fstream>
 #include <cstdint>   // V2 (1.8): FNV-1a, pour std::uint64_t / std::uint8_t
 #include <cmath>
+#include <algorithm>
 
 #include "core/system/eptexception.h"
 #include "core/messages/messagehandler.h"
@@ -530,6 +531,7 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
     }
     if (breakKeyIndex < 0) breakKeyIndex = 0;
     if (breakKeyIndex > mNumberOfKeys) breakKeyIndex = mNumberOfKeys;
+    mEffectiveBreakKeyIndex = breakKeyIndex;
 
     // --------------------------------------------------------------------
     // Étape 1 : collecter les points valides (k, ln B) par segment.
@@ -787,6 +789,48 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
 
 }
 
+bool AuditoryPreprocessing::applyT4Fundamental(int k, double total)
+{
+    if (k < 0 || k >= static_cast<int>(mRawFundamentalFractions.size())
+        || mRawFundamentalFractions[k] < 0.0 || !(total > 0.0)) return false;
+    const double rawFraction = mRawFundamentalFractions[k];
+    Key& key = mKeys[k];
+    auto& spectrum = key.getSpectrum();
+    const double f = key.getRecordedFrequency();
+    if (!(f > 0.0)) return false;
+    const int center = MathTools::roundToInteger(ftom(f));
+    if (center < 0 || center >= static_cast<int>(spectrum.size())
+        || center >= mT4UpperCutoff) return false;
+
+    const auto bandEnergy = [&]() {
+        double energy = 0.0;
+        for (int i = std::max(0, center - 15);
+             i <= std::min(static_cast<int>(spectrum.size()) - 1, center + 15); ++i)
+            energy += std::max(0.0, spectrum[i]);
+        return energy;
+    };
+    const double before = bandEnergy() / total;
+    const bool strong = rawFraction >= 0.20;
+    int changed = 0;
+    if (!strong && mT4Weight > 0.0)
+    {
+        constexpr double sigma = 2.0;
+        const double amplitude = mT4Weight * total / (sigma * std::sqrt(2.0 * MathTools::PI));
+        for (int d = -6; d <= 6; ++d)
+        {
+            const int i = center + d;
+            if (i < 0 || i >= static_cast<int>(spectrum.size()) || i >= mT4UpperCutoff) continue;
+            const double x = static_cast<double>(d) / sigma;
+            const double value = amplitude * std::exp(-0.5 * x * x);
+            if (value > spectrum[i]) { spectrum[i] = value; ++changed; }
+        }
+    }
+    const double after = bandEnergy() / total;
+    LogI("T4 key=%d w1=%.3f raw40=%.5f strong=%d total=%.6g f1_15_before=%.5f after=%.5f bins=%d",
+        k, mT4Weight, rawFraction, strong ? 1 : 0, total, before, after, changed);
+    return changed > 0;
+}
+
 //-----------------------------------------------------------------------------
 //                  Improve high-frequency spectral lines
 //-----------------------------------------------------------------------------
@@ -817,6 +861,106 @@ void AuditoryPreprocessing::extrapolateInharmonicity()
 /// \param touched: (sortie) nombre de bins effectivement renforces
 /// \param maxGain: (sortie) gain maximal (synth - mesure) sur les bins touches
 ///////////////////////////////////////////////////////////////////////////////
+void AuditoryPreprocessing::setT4Options(double weight, int upperCutoffBin)
+{
+    mT4Weight = std::clamp(weight, 0.0, 1.0);
+    mT4UpperCutoff = upperCutoffBin;
+}
+
+void AuditoryPreprocessing::setBassLowPartialsOptions(bool enabled, double weight,
+    double exponent, double threshold)
+{
+    mBassLowPartialsEnabled = enabled;
+    mBassLowPartialsWeight = std::isfinite(weight) ? std::clamp(weight, 0.0, 0.5) : 0.20;
+    mBassLowPartialsExponent = std::isfinite(exponent) ? std::clamp(exponent, 0.0, 3.0) : 1.4;
+    mBassLowPartialsRawRatioThreshold = std::isfinite(threshold) ? std::clamp(threshold, 0.0, 1.0) : 0.20;
+}
+
+void AuditoryPreprocessing::improveBassLowPartials(const std::vector<bool>* keysToProcess)
+{
+    if (!mBassLowPartialsEnabled) return;
+    int injected = 0;
+    for (int k = 0; k < mEffectiveBreakKeyIndex && k < mNumberOfKeys; ++k)
+    {
+        if (keysToProcess && (k >= static_cast<int>(keysToProcess->size()) || !(*keysToProcess)[k])) continue;
+        if (k >= static_cast<int>(mRawFundamentalFractions.size())) continue;
+        const double ratio = mRawFundamentalFractions[k];
+        // Negative means no valid raw energy. Never synthesize an empty key.
+        if (ratio < 0.0 || ratio >= mBassLowPartialsRawRatioThreshold) continue;
+        Key& key = mKeys[k];
+        const double f0 = key.getRecordedFrequency();
+        const double B = key.getMeasuredInharmonicity();
+        if (!(f0 > 0.0) || !std::isfinite(f0) || !std::isfinite(B) || B < 0.0) continue;
+        auto& spectrum = key.getSpectrum();
+        double total = 0.0;
+        for (double v : spectrum) if (v > 0.0 && std::isfinite(v)) total += v;
+        if (!(total > 0.0) || mBassLowPartialsWeight <= 0.0) continue;
+
+        constexpr double sigma = 2.0;
+        const double gaussianNorm = sigma * std::sqrt(2.0 * MathTools::PI);
+        bool changed = false;
+        for (int n = 1; n <= 3; ++n)
+        {
+            const double wn = mBassLowPartialsWeight / std::pow(static_cast<double>(n), mBassLowPartialsExponent);
+            const double fn = n * f0 * std::sqrt((1.0 + B * n * n) / (1.0 + B));
+            if (!(fn > 0.0) || !std::isfinite(fn)) continue;
+            const double center = ftom(fn);
+            if (!std::isfinite(center) || center < -6 || center >= static_cast<double>(NumberOfBins) + 6) continue;
+            const int m0 = MathTools::roundToInteger(center);
+            const double amplitude = wn * total / gaussianNorm;
+            double added = 0.0;
+            int touched = 0;
+            for (int d = -6; d <= 6; ++d)
+            {
+                const int idx = m0 + d;
+                if (idx < 0 || idx >= static_cast<int>(spectrum.size())) continue;
+                const double distance = idx - center;
+                const double value = amplitude * std::exp(-distance * distance / (2.0 * sigma * sigma));
+                if (value > spectrum[idx])
+                {
+                    added += value - spectrum[idx];
+                    spectrum[idx] = value;
+                    ++touched;
+                    changed = true;
+                }
+            }
+            LogI("Bass partials key=%d raw40=%.5f n=%d weight=%.5f total=%.6g added=%.6g bins=%d",
+                k, ratio, n, wn, total, added, touched);
+        }
+        if (changed) ++injected;
+    }
+    LogI("Bass low partials: injected_keys=%d / %d w1=%.3f exponent=%.3f raw_threshold=%.3f",
+        injected, mEffectiveBreakKeyIndex, mBassLowPartialsWeight,
+        mBassLowPartialsExponent, mBassLowPartialsRawRatioThreshold);
+}
+
+void AuditoryPreprocessing::captureRawFundamentalFractions(const std::vector<SpectrumType>& spectra)
+{
+    mRawFundamentalFractions.assign(mNumberOfKeys, -1.0);
+    for (int k = 0; k < mNumberOfKeys && k < static_cast<int>(spectra.size()); ++k)
+    {
+        const double f = mKeys[k].getRecordedFrequency();
+        if (!(f > 0.0) || !std::isfinite(f)) continue;
+        const int center = MathTools::roundToInteger(ftom(f));
+        const auto& spectrum = spectra[k];
+        if (center < 0 || center >= static_cast<int>(spectrum.size())) continue;
+        double total = 0.0, band = 0.0;
+        for (int i = 0; i < static_cast<int>(spectrum.size()); ++i)
+        {
+            const double v = std::isfinite(spectrum[i]) ? std::max(0.0, spectrum[i]) : 0.0;
+            total += v;
+            if (std::abs(i - center) <= 40) band += v;
+        }
+        if (total > 0.0)
+        {
+            mRawFundamentalFractions[k] = band / total;
+            if (k >= mKeyNumberOfA4)
+                LogD("T4 raw key=%d raw40=%.5f strong=%d", k, band / total,
+                    band / total >= 0.20 ? 1 : 0);
+        }
+    }
+}
+
 void AuditoryPreprocessing::applyHighFrequencyComplement(Key& key,
     int& touched,
     double& maxGain)
@@ -894,22 +1038,29 @@ void AuditoryPreprocessing::improveHighFrequencyPeaks(const std::vector<bool>* k
 
     const int start = mKeyNumberOfA4;
 
-    if (mHighFrequencyPeaksPolicy == 2)
+    if (mHighFrequencyPeaksPolicy == 2 || mHighFrequencyPeaksPolicy == 3)
     {
         // Mode complement : max(mesure, synthetique) au-dessus de 5 kHz.
         int totalTouched = 0;
         int keyCount = 0;
+        int t4Injected = 0;
         double maxGain = 0.0;
         for (int k = start; k < mNumberOfKeys; ++k)
         {
             if (keysToProcess && (k >= static_cast<int>(keysToProcess->size()) || !(*keysToProcess)[k]))
                 continue;
+            double total = 0.0;
+            if (mHighFrequencyPeaksPolicy == 3)
+                for (double v : mKeys[k].getSpectrum()) if (v > 0.0 && std::isfinite(v)) total += v;
             int touched = 0;
             double gain = 0.0;
             applyHighFrequencyComplement(mKeys[k], touched, gain);
+            if (mHighFrequencyPeaksPolicy == 3 && applyT4Fundamental(k, total)) ++t4Injected;
             if (touched > 0) { ++keyCount; totalTouched += touched; }
             if (gain > maxGain) maxGain = gain;
         }
+        if (mHighFrequencyPeaksPolicy == 3)
+            LogI("T4 summary: injected_keys=%d w1=%.3f", t4Injected, mT4Weight);
         LogI("improveHighFrequencyPeaks: mode=complement, keys_touched=%d, "
             "bins_touched=%d, maxGain=%.3e",
             keyCount, totalTouched, maxGain);
@@ -1107,7 +1258,20 @@ std::string AuditoryPreprocessing::computeSpectrumCalculateSignature(int k) cons
     mixInt(PREPROCESSING_VERSION);
     mixInt(mInharmonicityPolicy);
     mixInt(mHighFrequencyPeaksPolicy);
+    if (mHighFrequencyPeaksPolicy == 3)
+    {
+        mixDouble(mT4Weight);
+        mixInt(mT4UpperCutoff);
+    }
     mixInt(mBreakKeyIndex);
+    mixInt(mBassLowPartialsEnabled ? 1 : 0);
+    if (mBassLowPartialsEnabled)
+    {
+        mixInt(mEffectiveBreakKeyIndex);
+        mixDouble(mBassLowPartialsWeight);
+        mixDouble(mBassLowPartialsExponent);
+        mixDouble(mBassLowPartialsRawRatioThreshold);
+    }
     mixInt(mKeyboard.getNumberOfBassKeys());
     mixInt(mNumberOfKeys);
     mixInt(mKeyNumberOfA4);

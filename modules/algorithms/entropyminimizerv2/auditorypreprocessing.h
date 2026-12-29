@@ -78,6 +78,16 @@ public:
     // Le mode est transmis par entropyminimizerv2.cpp depuis le XML.
     void improveHighFrequencyPeaks(const std::vector<bool>* keysToProcess = nullptr);
 
+    // T4 uses the raw spectrum before cleaning and A-weighting.
+    void setT4Options(double weight, int upperCutoffBin);
+    void captureRawFundamentalFractions(const std::vector<SpectrumType>& spectra);
+
+    // Independent experimental bass reinforcement. Call after SPLA and
+    // extrapolateInharmonicity(), before the HF complement and mollification.
+    void setBassLowPartialsOptions(bool enabled, double weight, double exponent, double threshold);
+    bool bassLowPartialsEnabled() const { return mBassLowPartialsEnabled; }
+    void improveBassLowPartials(const std::vector<bool>* keysToProcess = nullptr);
+
     // V2 (cahier des charges 1.5): scale = 1 reproduces the legacy width.
     // maxBassWidthCents caps the mollifier width in the bass (C7). 1e9 = no cap (legacy).
     // V2 (1.5): applyMollifier sur Key& (existant).
@@ -131,7 +141,7 @@ private:
     // V2 (1.5): version du prétraitement. À incrémenter à chaque modification
     // de la chaîne de prétraitement (normalize, clean, cut, SPLA, extrapolate,
     // improve), pour invalider les caches des anciennes versions.
-    static const int PREPROCESSING_VERSION = 2;
+    static const int PREPROCESSING_VERSION = 4;
 
     // V2 (1.3): détection de la rupture (plus grand saut de ln B).
     // Retourne l'index de la dernière touche du segment "cordes filées"
@@ -150,6 +160,7 @@ private:
     // synthetique) au lieu d'ecraser. Retourne le nombre de bins effectivement
     // renforces (touched) et le gain maximal (maxGain), pour la journalisation.
     void applyHighFrequencyComplement(Key& key, int& touched, double& maxGain);
+    bool applyT4Fundamental(int keyIndex, double totalBeforeComplement);
 
     Piano &mPiano;
     Keyboard &mKeyboard;
@@ -160,6 +171,11 @@ private:
 
     // V2 (1.3): 0 = auto (numberOfBassKeys du piano)
     int mBreakKeyIndex = 0;
+    int mEffectiveBreakKeyIndex = 0;
+    bool mBassLowPartialsEnabled = false;
+    double mBassLowPartialsWeight = 0.20;
+    double mBassLowPartialsExponent = 1.4;
+    double mBassLowPartialsRawRatioThreshold = 0.20;
 
     // V2 (1.3): politique de gestion de B (0 = ancien, 1 = conserver sauf B <= 0)
     int mInharmonicityPolicy = 1;
@@ -167,6 +183,10 @@ private:
     // V2 (1.4): politique de renforcement des raies HF (0 = legacy, 1 = off,
 // 2 = complement). Defaut = 2 (comportement V2.5).
     int mHighFrequencyPeaksPolicy = 2;
+
+    double mT4Weight = 0.20;
+    int mT4UpperCutoff = 0;
+    std::vector<double> mRawFundamentalFractions;
 
     // V2 (1.3): copie lissee de B pour ComputeInitialTuningCurve
     std::vector<double> mSmoothedInharmonicity;

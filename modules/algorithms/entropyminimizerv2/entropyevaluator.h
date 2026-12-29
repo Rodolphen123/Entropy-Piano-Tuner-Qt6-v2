@@ -63,13 +63,18 @@ public:
     // Paramètres de prétraitement (transmis depuis le XML de l'algorithme).
     struct Parameters
     {
-        int    highFrequencyPeaksPolicy = 2;   // 0=legacy, 1=off, 2=complement
+        int    highFrequencyPeaksPolicy = 2;   // 0=legacy, 1=off, 2=complement, 3=T4
+        double t4Weight                  = 0.20;
+        bool   bassLowPartialsEnabled     = true;
+        double bassLowPartialsWeight      = 0.20;
+        double bassLowPartialsExponent    = 1.4;
+        double bassLowPartialsRawRatioThreshold = 0.20;
         int    inharmonicityPolicy      = 1;   // 0=replace, 1=keep
         int    breakKeyIndex            = 0;   // 0=auto
         double mollifierScale           = 1.0;
         double maxBassWidth             = 50.0;
         double breakAttenuation         = 0.1;
-        double upperCutoffHz            = 0.0; // 0 = automatic
+        double upperCutoffHz            = 8000.0; // 0 = automatic
     };
 
     static int motorUpperCutoff(double highestFrequency, double configuredHz);

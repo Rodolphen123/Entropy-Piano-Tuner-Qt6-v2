@@ -164,6 +164,20 @@ bool EntropyEvaluator::prepare(const Parameters &params,
         {
             // Compatibilité pour les appels qui ne fournissent pas encore le cache.
             AP.setHighFrequencyPeaksPolicy(params.highFrequencyPeaksPolicy);
+            AP.setT4Options(params.t4Weight, mUpperCutoff);
+            AP.setBassLowPartialsOptions(params.bassLowPartialsEnabled, params.bassLowPartialsWeight,
+                params.bassLowPartialsExponent, params.bassLowPartialsRawRatioThreshold);
+            if (params.highFrequencyPeaksPolicy == 3 || params.bassLowPartialsEnabled)
+            {
+                if (rawSpectra) AP.captureRawFundamentalFractions(*rawSpectra);
+                else
+                {
+                    std::vector<Key::SpectrumType> raw;
+                    raw.reserve(N);
+                    for (int k = 0; k < N; ++k) raw.push_back(localPiano.getKey(k).getSpectrum());
+                    AP.captureRawFundamentalFractions(raw);
+                }
+            }
             AP.setInharmonicityPolicy(params.inharmonicityPolicy);
             AP.setBreakKeyIndex(params.breakKeyIndex);
             AP.extrapolateInharmonicity();
@@ -172,6 +186,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
             for (int k = 0; k < N; ++k) AP.cutLowFrequencies(localPiano.getKey(k));
             AP.initializeSPLAFilter();
             for (int k = 0; k < N; ++k) AP.convertToSPLA(localPiano.getKey(k).getSpectrum());
+            AP.improveBassLowPartials();
             AP.improveHighFrequencyPeaks();
             for (int k = 0; k < N; ++k)
                 mMoteurSpectraCalculate[k] = localPiano.getKey(k).getSpectrum();
