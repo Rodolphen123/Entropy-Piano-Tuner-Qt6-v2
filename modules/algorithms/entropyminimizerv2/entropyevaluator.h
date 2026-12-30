@@ -44,6 +44,7 @@
 #include "prerequisites.h"
 
 #include <vector>
+#include <string>
 
 #include "core/piano/piano.h"
 #include "core/piano/key.h"
@@ -69,6 +70,8 @@ public:
         double bassLowPartialsWeight      = 0.20;
         double bassLowPartialsExponent    = 1.4;
         double bassLowPartialsRawRatioThreshold = 0.20;
+        std::string bassPartialWeightProfile = "off";
+        std::string bassPartialScope = "octave_fade";
         int    inharmonicityPolicy      = 1;   // 0=replace, 1=keep
         int    breakKeyIndex            = 0;   // 0=auto
         double mollifierScale           = 1.0;

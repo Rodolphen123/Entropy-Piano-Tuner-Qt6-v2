@@ -1,0 +1,132 @@
+{
+  "1:C0": [
+    {
+      "key": 3,
+      "prominenceCents": 5.399999999999999
+    },
+    {
+      "key": 8,
+      "prominenceCents": 0.10000000000000142
+    }
+  ],
+  "1:C0free": [
+    {
+      "key": 3,
+      "prominenceCents": 7.399999999999999
+    },
+    {
+      "key": 8,
+      "prominenceCents": 0.10000000000000142
+    }
+  ],
+  "1:C5a": [
+    {
+      "key": 6,
+      "prominenceCents": 1.3000000000000007
+    },
+    {
+      "key": 14,
+      "prominenceCents": 1.700000000000001
+    }
+  ],
+  "1:C5b": [
+    {
+      "key": 1,
+      "prominenceCents": 0.8000000000000007
+    },
+    {
+      "key": 4,
+      "prominenceCents": 6.799999999999997
+    },
+    {
+      "key": 14,
+      "prominenceCents": 0.6999999999999993
+    }
+  ],
+  "1:C6": [
+    {
+      "key": 3,
+      "prominenceCents": 0.29999999999999716
+    }
+  ],
+  "1:C7": [
+    {
+      "key": 3,
+      "prominenceCents": 4.799999999999997
+    }
+  ],
+  "1:C8": [
+    {
+      "key": 3,
+      "prominenceCents": 4.399999999999999
+    },
+    {
+      "key": 8,
+      "prominenceCents": 0.10000000000000142
+    }
+  ],
+  "2:base": [
+    {
+      "key": 3,
+      "prominenceCents": 6.399999999999999
+    },
+    {
+      "key": 6,
+      "prominenceCents": 0.3000000000000007
+    }
+  ],
+  "2:inject3": [
+    {
+      "key": 3,
+      "prominenceCents": 3.3999999999999986
+    },
+    {
+      "key": 13,
+      "prominenceCents": 2.500000000000001
+    }
+  ],
+  "2:lt8": [],
+  "2:inject1_lt8": [],
+  "2:inject3_lt8": [],
+  "2:inject3_le8": [],
+  "3:base": [
+    {
+      "key": 3,
+      "prominenceCents": 6.399999999999999
+    },
+    {
+      "key": 6,
+      "prominenceCents": 0.3000000000000007
+    }
+  ],
+  "3:peaks": [
+    {
+      "key": 3,
+      "prominenceCents": 2.5
+    },
+    {
+      "key": 13,
+      "prominenceCents": 2.499999999999999
+    }
+  ],
+  "3:dbc": [
+    {
+      "key": 3,
+      "prominenceCents": 7.399999999999999
+    },
+    {
+      "key": 8,
+      "prominenceCents": 0.10000000000000142
+    }
+  ],
+  "3:no_spla": [
+    {
+      "key": 3,
+      "prominenceCents": 7.399999999999999
+    },
+    {
+      "key": 8,
+      "prominenceCents": 0.10000000000000142
+    }
+  ]
+}

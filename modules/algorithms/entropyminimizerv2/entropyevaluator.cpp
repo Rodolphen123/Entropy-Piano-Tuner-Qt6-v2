@@ -167,6 +167,8 @@ bool EntropyEvaluator::prepare(const Parameters &params,
             AP.setT4Options(params.t4Weight, mUpperCutoff);
             AP.setBassLowPartialsOptions(params.bassLowPartialsEnabled, params.bassLowPartialsWeight,
                 params.bassLowPartialsExponent, params.bassLowPartialsRawRatioThreshold);
+            AP.setBassPartialWeightProfile(params.bassPartialWeightProfile);
+            AP.setBassPartialScope(params.bassPartialScope);
             if (params.highFrequencyPeaksPolicy == 3 || params.bassLowPartialsEnabled)
             {
                 if (rawSpectra) AP.captureRawFundamentalFractions(*rawSpectra);
@@ -187,6 +189,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
             AP.initializeSPLAFilter();
             for (int k = 0; k < N; ++k) AP.convertToSPLA(localPiano.getKey(k).getSpectrum());
             AP.improveBassLowPartials();
+            AP.applyBassPartialWeights();
             AP.improveHighFrequencyPeaks();
             for (int k = 0; k < N; ++k)
                 mMoteurSpectraCalculate[k] = localPiano.getKey(k).getSpectrum();

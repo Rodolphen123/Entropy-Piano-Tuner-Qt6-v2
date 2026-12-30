@@ -1,0 +1,178 @@
+{
+  "gaveau": {
+    "V2": {
+      "J": 6.19842497660775,
+      "H_commonA": 6.179276095403935,
+      "R_bass": 249.59000000000003,
+      "max_abs_d2": 6.800000000000001,
+      "peak_prominence_first16": 4.399999999999999
+    },
+    "10 touches": {
+      "J": 6.1315609272200255,
+      "H_commonA": null,
+      "R_bass": 249.59000000000012,
+      "max_abs_d2": 7.0,
+      "peak_prominence_first16": 1.5000000000000018
+    },
+    "12 touches": {
+      "J": 6.121904714077446,
+      "H_commonA": null,
+      "R_bass": 171.93,
+      "max_abs_d2": 6.000000000000002,
+      "peak_prominence_first16": 0.7999999999999972
+    },
+    "10 + fondu 4": {
+      "J": 6.1201144291818865,
+      "H_commonA": null,
+      "R_bass": 156.24000000000007,
+      "max_abs_d2": 6.000000000000002,
+      "peak_prominence_first16": 0.5999999999999979
+    },
+    "12 + fondu 4": {
+      "J": 6.103129803819048,
+      "H_commonA": null,
+      "R_bass": 171.23000000000005,
+      "max_abs_d2": 6.000000000000002,
+      "peak_prominence_first16": 0.8000000000000007
+    },
+    "jusqu'au Break": {
+      "J": 5.976561595101302,
+      "H_commonA": null,
+      "R_bass": 117.88000000000004,
+      "max_abs_d2": 6.300000000000001,
+      "peak_prominence_first16": 1.0999999999999979
+    }
+  },
+  "ept3": {
+    "V2": {
+      "J": 6.633717319198852,
+      "H_commonA": 6.48018085932649,
+      "R_bass": 153.83,
+      "max_abs_d2": 5.600000000000001,
+      "peak_prominence_first16": 2.799999999999999
+    },
+    "10 touches": {
+      "J": 6.560042743384972,
+      "H_commonA": null,
+      "R_bass": 119.34999999999998,
+      "max_abs_d2": 4.5,
+      "peak_prominence_first16": 2.799999999999999
+    },
+    "12 touches": {
+      "J": 6.546245204253702,
+      "H_commonA": null,
+      "R_bass": 105.78999999999996,
+      "max_abs_d2": 4.5,
+      "peak_prominence_first16": 2.799999999999999
+    },
+    "10 + fondu 4": {
+      "J": 6.547125120437273,
+      "H_commonA": null,
+      "R_bass": 107.18999999999998,
+      "max_abs_d2": 4.5,
+      "peak_prominence_first16": 2.799999999999999
+    },
+    "12 + fondu 4": {
+      "J": 6.532391270448413,
+      "H_commonA": null,
+      "R_bass": 98.64999999999998,
+      "max_abs_d2": 4.600000000000001,
+      "peak_prominence_first16": 2.0
+    },
+    "jusqu'au Break": {
+      "J": 6.444013500173293,
+      "H_commonA": null,
+      "R_bass": 93.17000000000002,
+      "max_abs_d2": 4.5,
+      "peak_prominence_first16": 3.5
+    }
+  },
+  "bord": {
+    "V2": {
+      "J": 6.6814121622458655,
+      "H_commonA": 6.515912218349062,
+      "R_bass": 273.20467541308255,
+      "max_abs_d2": 8.3,
+      "peak_prominence_first16": 3.1000000000000014
+    },
+    "10 touches": {
+      "J": 6.566395667672281,
+      "H_commonA": null,
+      "R_bass": 153.51326515411205,
+      "max_abs_d2": 6.800000000000001,
+      "peak_prominence_first16": 0.5999999999999996
+    },
+    "12 touches": {
+      "J": 6.548764578901002,
+      "H_commonA": null,
+      "R_bass": 131.67000000000004,
+      "max_abs_d2": 6.100000000000001,
+      "peak_prominence_first16": 0.6000000000000014
+    },
+    "10 + fondu 4": {
+      "J": 6.547584881098803,
+      "H_commonA": null,
+      "R_bass": 142.473265154112,
+      "max_abs_d2": 6.800000000000001,
+      "peak_prominence_first16": 0.5999999999999996
+    },
+    "12 + fondu 4": {
+      "J": 6.5208423249998395,
+      "H_commonA": null,
+      "R_bass": 109.04925751353379,
+      "max_abs_d2": 6.100000000000001,
+      "peak_prominence_first16": 0.6000000000000014
+    },
+    "jusqu'au Break": {
+      "J": 6.310724066254042,
+      "H_commonA": null,
+      "R_bass": 65.04025942367834,
+      "max_abs_d2": 4.100000000000001,
+      "peak_prominence_first16": 0.6000000000000014
+    }
+  },
+  "sauter": {
+    "V2": {
+      "J": 6.930640014400051,
+      "H_commonA": 6.840900290043635,
+      "R_bass": 158.82,
+      "max_abs_d2": 7.199999999999999,
+      "peak_prominence_first16": 3.1000000000000014
+    },
+    "10 touches": {
+      "J": 6.829040519457919,
+      "H_commonA": null,
+      "R_bass": 142.73000000000002,
+      "max_abs_d2": 6.199999999999999,
+      "peak_prominence_first16": 2.1000000000000014
+    },
+    "12 touches": {
+      "J": 6.810224663978693,
+      "H_commonA": null,
+      "R_bass": 128.18999999999994,
+      "max_abs_d2": 6.299999999999999,
+      "peak_prominence_first16": 0.3000000000000007
+    },
+    "10 + fondu 4": {
+      "J": 6.811424726395367,
+      "H_commonA": null,
+      "R_bass": 124.42999999999996,
+      "max_abs_d2": 7.199999999999999,
+      "peak_prominence_first16": 0.1999999999999993
+    },
+    "12 + fondu 4": {
+      "J": 6.795649203053035,
+      "H_commonA": null,
+      "R_bass": 119.95999999999997,
+      "max_abs_d2": 6.299999999999999,
+      "peak_prominence_first16": 0.3000000000000007
+    },
+    "jusqu'au Break": {
+      "J": 6.694873966420709,
+      "H_commonA": null,
+      "R_bass": 98.32,
+      "max_abs_d2": 3.9000000000000004,
+      "peak_prominence_first16": 1.1999999999999993
+    }
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "1:C0": [
+    {
+      "key": 4,
+      "prominenceCents": 1.8000000000000007
+    },
+    {
+      "key": 9,
+      "prominenceCents": 0.9000000000000004
+    },
+    {
+      "key": 14,
+      "prominenceCents": 2.4000000000000004
+    }
+  ],
+  "1:C0free": [
+    {
+      "key": 4,
+      "prominenceCents": 0.8000000000000007
+    },
+    {
+      "key": 9,
+      "prominenceCents": 0.20000000000000107
+    },
+    {
+      "key": 14,
+      "prominenceCents": 3.4000000000000004
+    }
+  ],
+  "1:C5a": [
+    {
+      "key": 8,
+      "prominenceCents": 0.09999999999999787
+    }
+  ],
+  "1:C5b": [
+    {
+      "key": 8,
+      "prominenceCents": 1.3999999999999986
+    }
+  ],
+  "1:C6": [
+    {
+      "key": 4,
+      "prominenceCents": 0.10000000000000142
+    },
+    {
+      "key": 9,
+      "prominenceCents": 0.20000000000000107
+    }
+  ],
+  "1:C7": [
+    {
+      "key": 1,
+      "prominenceCents": 6.300000000000001
+    },
+    {
+      "key": 3,
+      "prominenceCents": 0.5
+    },
+    {
+      "key": 9,
+      "prominenceCents": 5.0
+    },
+    {
+      "key": 14,
+      "prominenceCents": 0.39999999999999947
+    }
+  ],
+  "1:C8": [
+    {
+      "key": 3,
+      "prominenceCents": 3.5
+    },
+    {
+      "key": 9,
+      "prominenceCents": 1.1000000000000014
+    },
+    {
+      "key": 14,
+      "prominenceCents": 2.4000000000000004
+    }
+  ],
+  "2:base": [
+    {
+      "key": 5,
+      "prominenceCents": 0.6999999999999993
+    },
+    {
+      "key": 9,
+      "prominenceCents": 3.0999999999999996
+    }
+  ],
+  "2:inject3": [
+    {
+      "key": 5,
+      "prominenceCents": 0.6999999999999993
+    },
+    {
+      "key": 9,
+      "prominenceCents": 2.0999999999999996
+    }
+  ],
+  "2:lt8": [
+    {
+      "key": 14,
+      "prominenceCents": 0.40000000000000036
+    }
+  ],
+  "2:inject1_lt8": [
+    {
+      "key": 14,
+      "prominenceCents": 0.40000000000000036
+    }
+  ],
+  "2:inject3_lt8": [
+    {
+      "key": 7,
+      "prominenceCents": 0.6999999999999993
+    },
+    {
+      "key": 14,
+      "prominenceCents": 0.40000000000000036
+    }
+  ],
+  "2:inject3_le8": [
+    {
+      "key": 7,
+      "prominenceCents": 0.3999999999999986
+    },
+    {
+      "key": 13,
+      "prominenceCents": 0.2999999999999998
+    }
+  ],
+  "3:base": [
+    {
+      "key": 5,
+      "prominenceCents": 0.6999999999999993
+    },
+    {
+      "key": 9,
+      "prominenceCents": 3.0999999999999996
+    }
+  ],
+  "3:peaks": [
+    {
+      "key": 3,
+      "prominenceCents": 2.3999999999999986
+    },
+    {
+      "key": 13,
+      "prominenceCents": 1.5000000000000004
+    }
+  ],
+  "3:dbc": [
+    {
+      "key": 4,
+      "prominenceCents": 0.8000000000000007
+    },
+    {
+      "key": 9,
+      "prominenceCents": 0.20000000000000107
+    },
+    {
+      "key": 14,
+      "prominenceCents": 3.4000000000000004
+    }
+  ],
+  "3:no_spla": [
+    {
+      "key": 4,
+      "prominenceCents": 0.8000000000000007
+    },
+    {
+      "key": 9,
+      "prominenceCents": 0.20000000000000107
+    },
+    {
+      "key": 14,
+      "prominenceCents": 3.4000000000000004
+    }
+  ]
+}

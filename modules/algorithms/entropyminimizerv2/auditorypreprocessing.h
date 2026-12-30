@@ -88,6 +88,11 @@ public:
     bool bassLowPartialsEnabled() const { return mBassLowPartialsEnabled; }
     void improveBassLowPartials(const std::vector<bool>* keysToProcess = nullptr);
 
+    // Experimental per-partial spectral weights, read from the XML profile.
+    void setBassPartialWeightProfile(const std::string& profile);
+    void setBassPartialScope(const std::string& scope);
+    void applyBassPartialWeights(const std::vector<bool>* keysToProcess = nullptr);
+
     // V2 (cahier des charges 1.5): scale = 1 reproduces the legacy width.
     // maxBassWidthCents caps the mollifier width in the bass (C7). 1e9 = no cap (legacy).
     // V2 (1.5): applyMollifier sur Key& (existant).
@@ -141,7 +146,7 @@ private:
     // V2 (1.5): version du prétraitement. À incrémenter à chaque modification
     // de la chaîne de prétraitement (normalize, clean, cut, SPLA, extrapolate,
     // improve), pour invalider les caches des anciennes versions.
-    static const int PREPROCESSING_VERSION = 4;
+    static const int PREPROCESSING_VERSION = 6;
 
     // V2 (1.3): détection de la rupture (plus grand saut de ln B).
     // Retourne l'index de la dernière touche du segment "cordes filées"
@@ -176,6 +181,8 @@ private:
     double mBassLowPartialsWeight = 0.20;
     double mBassLowPartialsExponent = 1.4;
     double mBassLowPartialsRawRatioThreshold = 0.20;
+    std::vector<double> mBassPartialWeights;
+    std::string mBassPartialScope = "octave_fade";
 
     // V2 (1.3): politique de gestion de B (0 = ancien, 1 = conserver sauf B <= 0)
     int mInharmonicityPolicy = 1;

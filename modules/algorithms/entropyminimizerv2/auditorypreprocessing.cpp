@@ -31,6 +31,8 @@
 #include <cstdint>   // V2 (1.8): FNV-1a, pour std::uint64_t / std::uint8_t
 #include <cmath>
 #include <algorithm>
+#include <sstream>
+#include <locale>
 
 #include "core/system/eptexception.h"
 #include "core/messages/messagehandler.h"
@@ -876,6 +878,79 @@ void AuditoryPreprocessing::setBassLowPartialsOptions(bool enabled, double weigh
     mBassLowPartialsRawRatioThreshold = std::isfinite(threshold) ? std::clamp(threshold, 0.0, 1.0) : 0.20;
 }
 
+void AuditoryPreprocessing::setBassPartialWeightProfile(const std::string& profile)
+{
+    mBassPartialWeights.clear();
+    if (profile.empty() || profile == "off") return;
+    std::istringstream input(profile);
+    input.imbue(std::locale::classic());
+    std::string token;
+    std::vector<double> weights;
+    while (std::getline(input, token, ','))
+    {
+        std::istringstream value(token);
+        value.imbue(std::locale::classic());
+        double weight = 0.0;
+        if (!(value >> weight) || !std::isfinite(weight) || weight < 0.0 || weight > 1.0
+            || !(value >> std::ws).eof() || weights.size() >= 64)
+        {
+            LogW("Invalid bass partial weight profile: %s", profile.c_str());
+            return;
+        }
+        weights.push_back(weight);
+    }
+    mBassPartialWeights = std::move(weights);
+}
+
+void AuditoryPreprocessing::setBassPartialScope(const std::string& scope)
+{
+    mBassPartialScope = (scope == "break" || scope == "octave" || scope == "ten"
+        || scope == "ten_fade" || scope == "octave_fade") ? scope : "octave_fade";
+}
+
+void AuditoryPreprocessing::applyBassPartialWeights(const std::vector<bool>* keysToProcess)
+{
+    if (mBassPartialWeights.empty()) return;
+    int processed = 0;
+    for (int k = 0; k < mEffectiveBreakKeyIndex && k < mNumberOfKeys; ++k)
+    {
+        if (keysToProcess && (k >= static_cast<int>(keysToProcess->size()) || !(*keysToProcess)[k])) continue;
+        const int plateau = (mBassPartialScope == "ten" || mBassPartialScope == "ten_fade") ? 10 : 12;
+        double strength = 1.0;
+        if (mBassPartialScope != "break" && k >= plateau)
+        {
+            if (mBassPartialScope == "octave_fade" || mBassPartialScope == "ten_fade")
+            {
+                // Four intermediate keys, matching the Python experiment.
+                const double t = std::clamp((k - plateau + 1) / 5.0, 0.0, 1.0);
+                strength = 1.0 - (3.0 * t * t - 2.0 * t * t * t);
+            }
+            else strength = 0.0;
+        }
+        if (strength <= 0.0) continue;
+        Key& key = mKeys[k];
+        const double f1 = key.getRecordedFrequency();
+        const double b = key.getMeasuredInharmonicity();
+        if (!(f1 > 0.0) || !std::isfinite(f1) || !std::isfinite(b) || b < 0.0) continue;
+        auto& spectrum = key.getSpectrum();
+        for (size_t i = 0; i < spectrum.size(); ++i)
+        {
+            if (spectrum[i] == 0.0) continue;
+            const double rank = getInharmonicPartialIndex(Key::IndexToFrequency(static_cast<int>(i)), f1, b);
+            double weight = 0.0;
+            if (std::isfinite(rank) && rank >= 0.0 && rank < mBassPartialWeights.size() + 0.5)
+            {
+                const size_t n = static_cast<size_t>(std::max(1.0, std::floor(rank + 0.5)));
+                weight = mBassPartialWeights[n - 1];
+            }
+            spectrum[i] *= (1.0 - strength) + strength * weight;
+        }
+        ++processed;
+    }
+    LogI("Bass partial weights: %d keys, %d coefficients, scope=%s",
+        processed, static_cast<int>(mBassPartialWeights.size()), mBassPartialScope.c_str());
+}
+
 void AuditoryPreprocessing::improveBassLowPartials(const std::vector<bool>* keysToProcess)
 {
     if (!mBassLowPartialsEnabled) return;
@@ -1264,6 +1339,13 @@ std::string AuditoryPreprocessing::computeSpectrumCalculateSignature(int k) cons
         mixInt(mT4UpperCutoff);
     }
     mixInt(mBreakKeyIndex);
+    mixInt(static_cast<int>(mBassPartialWeights.size()));
+    if (!mBassPartialWeights.empty())
+    {
+        mixInt(mEffectiveBreakKeyIndex);
+        mixBytes(mBassPartialScope.data(), mBassPartialScope.size());
+        for (double weight : mBassPartialWeights) mixDouble(weight);
+    }
     mixInt(mBassLowPartialsEnabled ? 1 : 0);
     if (mBassLowPartialsEnabled)
     {
