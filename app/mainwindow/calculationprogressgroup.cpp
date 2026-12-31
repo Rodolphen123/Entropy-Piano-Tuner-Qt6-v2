@@ -580,7 +580,7 @@ void CalculationProgressGroup::startCancelPressed()
 
 void CalculationProgressGroup::showAlgorithmInfo()
 {
-    AlgorithmDialog dialog(CalculationManager::getSingleton().getCurrentAlgorithmInformation(), PianoManager::getSingletonPtr()->getPiano(), parentWidget());
+    AlgorithmDialog dialog(CalculationManager::getSingleton().getCurrentAlgorithmInformation(), PianoManager::getSingletonPtr()->getPiano(), parentWidget(), mCalculationInProgress);
     dialog.exec();
     CalculationManager::getSingleton().setCurrentAlgorithmInformation(dialog.getAlgorithmInformation());
     updateTitle();

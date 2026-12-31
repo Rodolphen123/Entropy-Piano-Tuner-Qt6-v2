@@ -50,7 +50,7 @@ AlgorithmDialog::AlgorithmIdList AlgorithmDialog::mAlgorithmNames;
 
 AlgorithmDialog::AlgorithmDialog(
     std::shared_ptr<const AlgorithmInformation> currentAlgorithm, Piano &piano,
-    QWidget *parent)
+    QWidget *parent, bool calculationInProgress)
     : QDialog(parent), mPiano(piano) {
   EptAssert(currentAlgorithm, "Current algorithm has to exist.");
 
@@ -80,6 +80,12 @@ AlgorithmDialog::AlgorithmDialog(
   // create default layout,
   QVBoxLayout *mainLayout = new QVBoxLayout;
   setLayout(mainLayout);
+
+  if (calculationInProgress) {
+    QLabel *notice = new QLabel(tr("A calculation is running. For Entropy minimizer V2, changes take effect on the next run."));
+    notice->setWordWrap(true);
+    mainLayout->addWidget(notice);
+  }
 
   // title
   QHBoxLayout *titleLayout = new QHBoxLayout;

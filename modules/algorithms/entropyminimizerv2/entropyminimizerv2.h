@@ -57,6 +57,8 @@ protected:
     void algorithmWorkerFunction() override final;
 
 private:
+    // Live parameters are used only to publish the entropy output to Info.
+    SingleAlgorithmParametersPtr mDisplayParameters;
     bool performAuditoryPreprocessing();
 
     void ComputeInitialTuningCurve (bool updateDisplay = true);

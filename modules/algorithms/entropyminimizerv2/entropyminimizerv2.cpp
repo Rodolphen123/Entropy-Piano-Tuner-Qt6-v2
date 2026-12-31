@@ -140,6 +140,12 @@ EntropyMinimizer::EntropyMinimizer(const Piano &piano,
     mRecalculateFrequency(0)
 
 {
+    // The UI can edit its parameters while the worker is running.
+    // Keep an independent copy for this run and its log.
+    mDisplayParameters = mParameters;
+    if (mParameters)
+        mParameters = std::make_shared<SingleAlgorithmParameters>(*mParameters);
+
     // Define cutoffs for the logarithmic spectra
     // In order to be able to shift them up and down by up to one half tone,
     // there should be a section of 100 cent at each end which is zero.
@@ -2977,6 +2983,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     best->objective = computeObjective(best->entropy, best->curvature, selectionLambda, mPitch, allActive);
     mH_courbe_commun = 0.0;
     if (mParameters) mParameters->setDoubleParameter("entropy", mH_courbe_moteur);
+    if (mDisplayParameters) mDisplayParameters->setDoubleParameter("entropy", mH_courbe_moteur);
 
     const bool commonEntropyAvailable = !mCommunSpectra.empty();
     if (commonEntropyAvailable)
@@ -3573,6 +3580,7 @@ void EntropyMinimizer::minimizeEntropy ()
 
         // update entropy parameter
         mParameters->setDoubleParameter("entropy", H);
+        if (mDisplayParameters) mDisplayParameters->setDoubleParameter("entropy", H);
 
         // 'reset' updates
         updatesSinceLastChange /= 2;

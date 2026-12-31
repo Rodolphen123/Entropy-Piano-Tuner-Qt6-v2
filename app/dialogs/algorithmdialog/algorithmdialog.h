@@ -41,7 +41,7 @@ class AlgorithmDialog : public QDialog
 {
     Q_OBJECT
 public:
-    AlgorithmDialog(std::shared_ptr<const AlgorithmInformation> currentAlgorithm, Piano &piano, QWidget *parent);
+    AlgorithmDialog(std::shared_ptr<const AlgorithmInformation> currentAlgorithm, Piano &piano, QWidget *parent, bool calculationInProgress = false);
 
     std::shared_ptr<const AlgorithmInformation> getAlgorithmInformation() const {return mCurrentAlgorithmInformation;}
 private:

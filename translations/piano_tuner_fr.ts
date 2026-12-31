@@ -66,6 +66,10 @@
 <context>
     <name>AlgorithmDialog</name>
     <message>
+        <source>A calculation is running. For Entropy minimizer V2, changes take effect on the next run.</source>
+        <translation>Un calcul est en cours. Pour Entropy minimizer V2, les modifications prendront effet au prochain lancement.</translation>
+    </message>
+    <message>
         <location filename="../app/dialogs/algorithmdialog/algorithmdialog.cpp" line="83"/>
         <source>Algorithm:</source>
         <translation>Algorithme :</translation>
