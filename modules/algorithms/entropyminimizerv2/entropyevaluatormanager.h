@@ -63,6 +63,8 @@ namespace entropyminimizerv2
 
         // Paramètres de prétraitement (mis à jour depuis le XML si besoin).
         void setParameters(const EntropyEvaluator::Parameters& p);
+        void setObjectiveReference(double lambda, double anchorWeight, int anchorEnd,
+                                   const std::vector<double>& initialPitch);
         void setPreparedSpectra(std::vector<Key::SpectrumType> moteur,
                                 std::vector<Key::SpectrumType> commun,
                                 std::vector<Key::SpectrumType> moteurCalculate,
@@ -92,6 +94,10 @@ namespace entropyminimizerv2
         Key::SpectrumType mAccumulatorCommun;
         double mHRecMoteur = 0.0;
         double mHRecCommun = 0.0;
+        std::vector<double> mObjectiveInitialPitch;
+        double mSelectionLambda = 0.0;
+        double mAnchorWeight = 0.0;
+        int mAnchorEnd = 0;
         bool mAccumulatorsReady = false;
         bool mPrepared = false;
         bool mPreparing = false;

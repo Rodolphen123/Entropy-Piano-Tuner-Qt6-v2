@@ -32,7 +32,8 @@ MessageEntropyUpdate::MessageEntropyUpdate(double hRecMoteur,
     double hRecCommun,
     double hCourbeCommun,
     bool commonAvailable, bool preparing, bool failed,
-    double rBreak, bool breakAvailable) :
+    double rBreak, bool breakAvailable, double objective, double selectionLambda,
+    bool objectiveAvailable) :
     Message(Message::MSG_ENTROPY_UPDATE),
     mHRecMoteur(hRecMoteur),
     mHCourbeMoteur(hCourbeMoteur),
@@ -42,6 +43,9 @@ MessageEntropyUpdate::MessageEntropyUpdate(double hRecMoteur,
     mPreparing(preparing),
     mFailed(failed),
     mRBreak(rBreak),
-    mBreakAvailable(breakAvailable)
+    mBreakAvailable(breakAvailable),
+    mObjective(objective),
+    mSelectionLambda(selectionLambda),
+    mObjectiveAvailable(objectiveAvailable)
 {
 }

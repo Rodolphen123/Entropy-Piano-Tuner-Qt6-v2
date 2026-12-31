@@ -828,7 +828,7 @@ bool AuditoryPreprocessing::applyT4Fundamental(int k, double total)
         }
     }
     const double after = bandEnergy() / total;
-    LogI("T4 key=%d w1=%.3f raw40=%.5f strong=%d total=%.6g f1_15_before=%.5f after=%.5f bins=%d",
+    LogI("T4 key=%d w1=%.3f raw_fundamental_fraction=%.5f strong=%d total=%.6g fundamental_band_before=%.5f after=%.5f bins_changed=%d",
         k, mT4Weight, rawFraction, strong ? 1 : 0, total, before, after, changed);
     return changed > 0;
 }
@@ -999,7 +999,7 @@ void AuditoryPreprocessing::improveBassLowPartials(const std::vector<bool>* keys
                     changed = true;
                 }
             }
-            LogI("Bass partials key=%d raw40=%.5f n=%d weight=%.5f total=%.6g added=%.6g bins=%d",
+            LogI("Bass injection key=%d raw_fundamental_fraction=%.5f n=%d weight=%.5f total=%.6g added=%.6g bins_changed=%d",
                 k, ratio, n, wn, total, added, touched);
         }
         if (changed) ++injected;
@@ -1034,6 +1034,46 @@ void AuditoryPreprocessing::captureRawFundamentalFractions(const std::vector<Spe
                     band / total >= 0.20 ? 1 : 0);
         }
     }
+}
+
+int AuditoryPreprocessing::filterHighFrequencyOutsidePartials(Key& key)
+{
+    const double f = key.getRecordedFrequency();
+    const double b = key.getMeasuredInharmonicity();
+    if (!(f > 0.0) || !(b > 0.0) || !std::isfinite(f) || !std::isfinite(b)) return 0;
+    auto& spectrum = key.getSpectrum();
+    const int fundamental = MathTools::roundToInteger(ftom(f));
+    if (fundamental < 0 || fundamental >= static_cast<int>(spectrum.size())
+        || !(spectrum[fundamental] > 0.0)) return 0;
+
+    constexpr double toleranceCents = 15.0;
+    const double low = ftom(5000.0);
+    const int high = std::min(mT4UpperCutoff, static_cast<int>(spectrum.size()));
+    if (high <= low) return 0;
+    std::vector<double> centers;
+    for (int n = 2; n <= 6; ++n)
+    {
+        const double fn = getInharmonicPartial(n, f, b);
+        if (fn < 20.0 || fn > 10000.0 || !std::isfinite(fn)) continue;
+        const double center = ftom(fn);
+        if (center + toleranceCents >= low && center - toleranceCents < high)
+            centers.push_back(center);
+    }
+    // Keep the measured spectrum when no expected partial falls in the band.
+    if (centers.empty()) return 0;
+    int changed = 0;
+    for (int i = std::max(0, static_cast<int>(std::ceil(low))); i < high; ++i)
+    {
+        bool nearPartial = false;
+        for (double center : centers)
+            if (std::abs(i - center) <= toleranceCents) { nearPartial = true; break; }
+        if (!nearPartial && spectrum[i] != 0.0)
+        {
+            spectrum[i] = 0.0;
+            ++changed;
+        }
+    }
+    return changed;
 }
 
 void AuditoryPreprocessing::applyHighFrequencyComplement(Key& key,
@@ -1106,38 +1146,46 @@ void AuditoryPreprocessing::applyHighFrequencyComplement(Key& key,
 
 void AuditoryPreprocessing::improveHighFrequencyPeaks(const std::vector<bool>* keysToProcess)
 {
-    LogI("improveHighFrequencyPeaks: policy=%d (0=legacy, 1=off, 2=complement)",
+    LogI("improveHighFrequencyPeaks: policy=%d (0=legacy, 1=off, 2=complement, 3=T4, 4=filtered, 5=filtered+T4)",
         mHighFrequencyPeaksPolicy);
 
     if (mHighFrequencyPeaksPolicy == 1) return;   // off
 
     const int start = mKeyNumberOfA4;
 
-    if (mHighFrequencyPeaksPolicy == 2 || mHighFrequencyPeaksPolicy == 3)
+    if (mHighFrequencyPeaksPolicy >= 2 && mHighFrequencyPeaksPolicy <= 5)
     {
         // Mode complement : max(mesure, synthetique) au-dessus de 5 kHz.
         int totalTouched = 0;
         int keyCount = 0;
         int t4Injected = 0;
+        int filteredBins = 0;
+        const bool useT4 = mHighFrequencyPeaksPolicy == 3 || mHighFrequencyPeaksPolicy == 5;
+        const bool filter = mHighFrequencyPeaksPolicy == 4 || mHighFrequencyPeaksPolicy == 5;
         double maxGain = 0.0;
         for (int k = start; k < mNumberOfKeys; ++k)
         {
             if (keysToProcess && (k >= static_cast<int>(keysToProcess->size()) || !(*keysToProcess)[k]))
                 continue;
             double total = 0.0;
-            if (mHighFrequencyPeaksPolicy == 3)
+            if (useT4)
                 for (double v : mKeys[k].getSpectrum()) if (v > 0.0 && std::isfinite(v)) total += v;
+            if (filter) filteredBins += filterHighFrequencyOutsidePartials(mKeys[k]);
             int touched = 0;
             double gain = 0.0;
             applyHighFrequencyComplement(mKeys[k], touched, gain);
-            if (mHighFrequencyPeaksPolicy == 3 && applyT4Fundamental(k, total)) ++t4Injected;
+            if (useT4 && applyT4Fundamental(k, total)) ++t4Injected;
             if (touched > 0) { ++keyCount; totalTouched += touched; }
             if (gain > maxGain) maxGain = gain;
         }
-        if (mHighFrequencyPeaksPolicy == 3)
+        if (useT4)
             LogI("T4 summary: injected_keys=%d w1=%.3f", t4Injected, mT4Weight);
-        LogI("improveHighFrequencyPeaks: mode=complement, keys_touched=%d, "
-            "bins_touched=%d, maxGain=%.3e",
+        if (filter)
+            LogI("HF filter: bins_removed=%d, tolerance=15 cents, band=5000 Hz to motor cutoff", filteredBins);
+        LogI("improveHighFrequencyPeaks: mode=%s, complement_keys_changed=%d, "
+            "complement_bins_changed=%d, max_gain=%.3e",
+            mHighFrequencyPeaksPolicy == 5 ? "filtered+T4" : mHighFrequencyPeaksPolicy == 4 ? "filtered"
+                : useT4 ? "complement+T4" : "complement",
             keyCount, totalTouched, maxGain);
         return;
     }
@@ -1333,10 +1381,11 @@ std::string AuditoryPreprocessing::computeSpectrumCalculateSignature(int k) cons
     mixInt(PREPROCESSING_VERSION);
     mixInt(mInharmonicityPolicy);
     mixInt(mHighFrequencyPeaksPolicy);
-    if (mHighFrequencyPeaksPolicy == 3)
+    if (mHighFrequencyPeaksPolicy >= 3 && mHighFrequencyPeaksPolicy <= 5)
     {
-        mixDouble(mT4Weight);
         mixInt(mT4UpperCutoff);
+        if (mHighFrequencyPeaksPolicy == 3 || mHighFrequencyPeaksPolicy == 5)
+            mixDouble(mT4Weight);
     }
     mixInt(mBreakKeyIndex);
     mixInt(static_cast<int>(mBassPartialWeights.size()));

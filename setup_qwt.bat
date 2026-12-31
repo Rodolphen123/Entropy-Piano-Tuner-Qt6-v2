@@ -1,3 +1,5 @@
+@echo off
+cd /d "%~dp0" || exit /b 1
 taskkill /F /IM nmake.exe
 taskkill /F /IM qmake.exe
 timeout /t 2 /nobreak

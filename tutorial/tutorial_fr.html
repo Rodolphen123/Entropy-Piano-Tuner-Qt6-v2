@@ -1,126 +1,67 @@
-<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">
-<html>
+<!DOCTYPE html>
+<html lang="fr">
 <head>
-	<meta http-equiv="content-type" content="text/html; charset=utf-8"/>
-	<title></title>
-	<meta name="generator" content="LibreOffice 4.3.7.2 (Linux)"/>
-	<meta name="created" content="00:00:00"/>
-	<meta name="changed" content="2015-07-20T15:09:55.466202060"/>
-	<style type="text/css">
-		td p { color: #000000 }
-		h1 { color: #000000 }
-		p { color: #000000 }
-	</style>
+<meta charset="utf-8">
+<title>Entropy Piano Tuner — Guide de démarrage V2</title>
+<style>
+body { font-family: sans-serif; color: #242424; }
+h1, h2, h3 { color: #743d34; }
+li { margin-bottom: 5px; }
+.note { background-color: #f3eee9; padding: 8px; }
+</style>
 </head>
-<body lang="fr-FR" text="#000000" dir="ltr" style="background: transparent">
-<h1 lang="fr-FR" align="center"><i>Entropy Piano Tuner</i></h1>
-<p lang="fr-FR" align="center"><font color="#800000"><font size="4" style="font-size: 14pt"><i><b>Guide de démarrage rapide</b></i></font></font></p>
-<p><span lang="fr-FR"><i>Bienvenu à l' Entropy Piano Tuner (EPT).
-Cette application vous permet de tester une <a href="http://www.sbfisica.org.br/rbef/pdf/342301.pdf">nouvelle méthode électronique</a> pour l'accordage des piano qui minimise le désordre (entropie) des spectres de fréquence. Ceci est un petit guide pour débuter. Pour plus d'informations s'il vous plaît téléchargez le <a href="#">manuel utilisateur</a>.</i></span></p>
-<hr/>
+<body>
+<h1>Entropy Piano Tuner V2</h1>
+<p>Guide de démarrage rapide pour enregistrer un piano, calculer sa courbe et l’accorder.</p>
+<p><a href="#nouveautes">Nouveautés</a> · <a href="#preparation">Préparation</a> · <a href="#enregistrement">Enregistrement</a> · <a href="#calcul">Calcul</a> · <a href="#accord">Accord</a></p>
 
-<table width="100%" cellpadding="8" cellspacing="0">
-	<col width="64*">
-	<col width="64*">
-	<col width="64*">
-	<col width="64*">
-	<tr valign="top">
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#" target="_top"><span style="text-decoration: none"><span lang="fr-FR"><b><span style="background: transparent">Accueil</span></b></span></span></a></p>
-		</td>
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="https://www.youtube.com/watch?v=c006U2v4yzY#installation"><span style="text-decoration: none"><span lang="fr-FR"><b><span style="background: transparent">Vidéo</span></b></span></span></a></p>
-		</td>
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#"><span style="text-decoration: none"><font size="3" style="font-size: 12pt"><span lang="fr-FR"><b><span style="background: transparent">Manuel</span></b></span></font></span></a></p>
-		</td>
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#license"><span style="text-decoration: none"><span lang="fr-FR"><b><span style="background: transparent">License</span></b></span></span></a></p>
-		</td>
-	</tr>
-</table>
-<hr/>
-
-<table width="100%" cellpadding="4" cellspacing="0">
-	<col width="64*">
-	<col width="64*">
-	<col width="64*">
-	<col width="64*">
-	<tr valign="top">
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#first steps"><font color="#800000"><span style="text-decoration: none"><font size="3" style="font-size: 12pt"><span lang="fr-FR"><b><span style="background: transparent">Démarrage</span></b></span></font></span></font></a></p>
-		</td>
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#recording"><font color="#800000"><span style="text-decoration: none"><span lang="fr-FR"><b><span style="background: transparent">Enregistrement</span></b></span></span></font></a></p>
-		</td>
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#calculating"><font color="#800000"><span style="text-decoration: none"><span lang="fr-FR"><b><span style="background: transparent">Calcul</span></b></span></span></font></a></p>
-		</td>
-		<td width="25%" style="border: none; padding: 0cm">
-			<p align="center" style="margin-top: 0.1cm; background: transparent">
-			<a href="#tuning"><font color="#800000"><span style="text-decoration: none"><span lang="fr-FR"><b><span style="background: transparent">Accord</span></b></span></span></font></a></p>
-		</td>
-	</tr>
-</table>
-<hr/>
-
-<p lang="fr-FR" style="margin-top: 0.42cm"><a name="installation"></a>
-<font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b><br>Configuration matérielle et installation</b></font></font></p>
-<p lang="fr-FR"><b>Ordinateur : </b><span style="font-weight: normal">L'EPT fonctionne sur la plupart des ordinateurs portables et les tablettes, et même sur les téléphones portables.</span>
-</p>
-<p lang="fr-FR"><b>Microphone : </b>Pour utiliser l'accordeur on a besoin d'un microphone externe de bonne qualité. Nous recommandons un microphone à condensateur à faible bruit avec une réponse en fréquence linéaire. Les microphones intégrés des tablettes et smartphones peuvent être utilisés pour des essais, mais ils peuvent échouer à basses et hautes fréquences.</p>
-<p lang="fr-FR"><b>Casque : </b>En option, un casque ordinaire sera utile pour vérifier les tonalités enregistrées. Si vous ne l'utilisez un casque, vous devez désactiver le haut-parleur de votre appareil afin d'éviter la rétroaction involontaire par le microphone.</p>
-<p lang="fr-FR"><b>Clavier MIDI : </b>En option, vous pouvez connecter un clavier MIDI sur votre appareil qui vous permet de jouer et d'entendre l'accord calculé à l'avance. Cependant, un clavier MIDI n'est pas nécessaire pour faire l'accord.</p>
-<p><span lang="fr-FR"><b>Installation :</b></span> <span lang="fr-FR">L'EPT est disponible pour Mac OS-X, iOS, Android, Windows et Linux. S'il vous plaît visitez notre <a href="#">page de téléchargement</a>.</span></p>
-<p lang="fr-FR" style="margin-top: 0.42cm; page-break-after: avoid"><font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b>Premiers pas</b></font></font></p>
-<p><span lang="fr-FR">Connectez votre microphone et démarrez l'EPT. Assurez-vous que le VU-mètre répond au micro et que le niveau d'entrée est automatiquement ajustée. Si vous accorder l'instrument pour la première fois, choisissez <i>Fichier-Nouveau</i>, spécifiez la hauteur de l'accord de concert, et de fournissez les informations nécessaires.
-La barre d'outils à gauche vous permet de basculer entre quatre modes différents de fonctionnement qui peuvent être sélectionnés par clic de souris ou en utilisant la touche TAB. Ces modes d'opération correspondent aux trois principales étapes de la procédure de réglage :</span></p>
+<a name="nouveautes"></a>
+<h2>Nouveautés de la V2</h2>
 <ul>
-	<li/>
-<p>Enregistrement de toutes les touches du piano.</p>
-	<li/>
-<p>Calcul de l'accord à entropie minimizée.</p>
-	<li/>
-<p>Accord du piano assisté électroniquement.</p>
+<li>Le contrôle de la prise aide à repérer les notes à vérifier ou à enregistrer de nouveau.</li>
+<li>La sélection forcée facilite la mesure des notes mal reconnues, notamment aux extrémités du clavier.</li>
+<li>Le minimiseur d’entropie V2 compare plusieurs courbes et permet d’examiner leur forme et leurs indicateurs.</li>
+<li>Le traitement des graves et des aigus dispose de réglages expérimentaux pour adapter les essais au piano.</li>
 </ul>
 
-<p lang="fr-FR" style="margin-top: 0.42cm; page-break-after: avoid"><a name="recording"></a>
-<font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b>1.
-Enregistrement</b></font></font></p>
-<p lang="fr-FR">Sélectionnez le mode d'enregistrement et frapper toutes les touches de votre piano à la suite de la gauche vers la droite afin de les enregistrer. L'enregistrement commence dès que le VU-mètre passe sur "On" marque et arrête quand il tombe en dessous de la marque «off». La touche pressée est reconnu automatiquement. Au-dessus des touches, vous verrez le spectre de fréquence avec les partiels comme une ligne rouge.</p>
-<p lang="fr-FR">S'il vous plaît garder la touche de piano enfoncée jusqu'à ce que le rouge symbole d'enregistrement disparaisse et attendre jusqu'à ce que les données ait été traitées. Si vous utilisez un casque un enregistrement réussi sera reconnu par un bref écho de la même hauteur. La touche correspondante sera marquée par un coche vert.</p>
-<p lang="fr-FR">Si vous décidez d'enregistrerà nouveau une certaine note sélectionner la touche correspondante par un clic de souris ou en utilisant les touches fléchées. Si la touche n'est pas correctement reconnue, par exemple dans les basse ou dans les aigus, il est possible de forcer la reconnaissance en cliquant deux fois sur la touche ou en appuyant sur la touche Entrée.</p>
-<p lang="fr-FR">Après chaque enregistrement de l'EPT affiche la qualité du signal enregistré. Il n'y a pas besoin que cette qualité soit maximale, mais elle devrait varier en légèrement d'une touche à l'autre. Pour les notes avec plusieurs cordes, il est recommandé d'enregistrer une seule corde en mettant en sourdine les autres.</p>
-<p lang="fr-FR">Pendant l'enregistrement de deux courbes apparaîtront au-dessus du spectre. Les marqueurs bleus mesurent la hauteur par rapport au tempérament égal. Au contraire, les marqueurs gris quantifient l'inharmonicité tracée à l'envers. Mis à part un saut entre les deux sections de cordes diagonales, les niveaux de inharmonicité devraient varier en douceur. L'inharmonicité ne se mesure pas dans la plus haute octave.</p>
-<p lang="fr-FR">Une fois que toutes les touches sont marquées par un coche vert s'il vous plaît enregistrer votre travail (en utilisant <i> Fichier-Enregistrer sous .... </i>). Avec un clavier MIDI, il est possible de vérifier les touches enregistrées acoustiquement.</p>
+<a name="preparation"></a>
+<h2>1. Préparer la séance</h2>
+<ol>
+<li>Branchez un microphone adapté et vérifiez le périphérique d’entrée et le niveau dans les options audio. Placez le micro de façon stable, à l’abri des bruits ambiants.</li>
+<li>Créez un projet avec <b>Fichier → Nouveau</b>. Renseignez les caractéristiques du piano et le diapason souhaité.</li>
+<li>Un casque est utile pour écouter les sons de contrôle sans les réinjecter dans le microphone. Un clavier MIDI est facultatif.</li>
+</ol>
 
-<p lang="fr-FR" style="margin-top: 0.42cm; page-break-after: avoid"><a name="calculating"></a>
-<font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b>2. Calcul</b></font></font></p>
-<p lang="fr-FR">Passez dans en mode calcul, sélectionnez le minimiseur d'entropie et de commencez le calcul. Dans la fenêtre de courbe d'accord, vous pouvez surveiller la façon dont le processus de réglage évolue. Comme vous pouvez le voir, l'algorithme crée un accordage représenté par marqueurs verts. S'il n'y a plus de grands changements vous pouvez arrêter le processus de calcul.</p>
-<p lang="fr-FR">Maintenant, il est possible de tester l'accord calculé en jouant sur le clavier MIDI. L'EPT synthétise des sons artificiels selon ceux enregistrés, en prenant en compte inharmonicité. Si vous trouvez que certaines touches sont clairement désaccordées, vous pouvez les corriger en déplaçant les marqueurs verts à l'aide de la souris.</p>
-<p lang="fr-FR">Après un calcul réussi, vous devriez à nouveau enregistrer votre projet.</p>
-<p lang="fr-FR" style="margin-top: 0.42cm; page-break-after: avoid"><a name="tuning"></a>
-<font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b>3. Accord</b></font></font></p>
-<p lang="fr-FR">Maintenant passez au mode d'accordage. Ici l'EPT fonctionne de la même manière qu'un dispositif d'accord ordinaire. Toutefois, étant donné que l'inharmonicité est prise en compte, il ne fonctionne qu'avec l'instrument qui a été enregistrée.</p>
-<p lang="fr-FR">Pour accorder une corde, simplement essayez d'amener le marqueur rectangulaire au centre dans la fenêtre de l'analyseur. Autrement, essayez de déplacer les marqueurs rouges dans la région du centre qui est mis en évidence par la couleur verte. Pour les touches avec plusieurs cordes par note, il est recommandé de commencer par l'une d'entre elles, puis de régler les autres à l'oreille par rapport à la première.</p>
-<p lang="fr-FR">Dans le mode de réglage de l'EPT reconnaît la touche accordée automatiquement. En même temps, un son de synthèse est généré dans le casque qui devrait coïncider avec le son de la corde. Là encore, il est possible de sélectionner une touche particulière et de forcer sa reconnaissance.</p>
-<p lang="fr-FR" style="margin-top: 0.42cm; page-break-after: avoid"><a name="license"></a>
-<font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b>Licence / Avertissement</b></font></font></p>
-<p><span lang="fr-FR">Le Entropy Piano Tuner est complètement <b>gratuit</b> et peut être utilisé pour un usage privé ainsi qu'à des fins professionnelles.
-Il est publié comme un <span style="font-weight: normal">logiciel libre</span> sous la <a href="https://gnu.org/licenses/gpl.html">licence GNU-GPL</a>.</span>
-<font color="#800000"><span lang="fr-FR"><b>Nous tenons à souligner que l'accordage de pianos est une tâche très sophistiqué qui nécessite de nombreuses années de formation professionnelle complète. L'accord incorrect peut causer des dommages graves à votre instrument. S'il vous plaît noter que vous utilisez ce programme à vos propres risques.</b></span></font>
-</p>
-<p lang="fr-FR" style="margin-top: 0.42cm; page-break-after: avoid"><font face="Albany, sans-serif"><font size="4" style="font-size: 14pt"><b>Commentaires</b></font></font></p>
-<p><span lang="fr-FR">
-Si vous avez des questions ou des commentaires s'il vous plaît envoyez-nous un e-mail à <b>N/A</b><span style="font-weight: normal"> ou utilisez le <a href="#">formulaire de contact</a> sur notre site web.</span></span></p>
-<br/>
-<br/>
+<a name="enregistrement"></a>
+<h2>2. Enregistrer les notes</h2>
+<ol>
+<li>Ouvrez l’onglet <b>Enregistrement</b>. Jouez les notes de gauche à droite, une à la fois, avec une attaque régulière.</li>
+<li>Pour les notes à plusieurs cordes, étouffez les autres cordes et enregistrez une seule corde à la fois. Maintenez la touche jusqu’à la fin de la capture, puis attendez le traitement.</li>
+<li>Surveillez le niveau, le spectre et la qualité affichée. Une coche verte indique une note enregistrée. Laissez retomber le son avant la note suivante.</li>
+<li>Si la mauvaise note est reconnue, sélectionnez la touche voulue au clavier affiché, puis cliquez de nouveau sur cette touche ou appuyez sur Entrée pour forcer la sélection. Rejouez la note.</li>
+</ol>
+<h3>Vérifier la prise</h3>
+<p>Activez <b>Contrôler la prise</b> pour repérer les notes signalées sur le clavier. Les alertes rouges indiquent les notes à rescanner en priorité, les orange les notes à vérifier. Survolez une touche pour lire les raisons du signalement. Le résumé se trouve près du bouton.</p>
+<p>Le contrôle compare notamment la qualité et la cohérence de l’inharmonicité avec les notes voisines. Une alerte invite à examiner la mesure. Écoutez et rescanez si nécessaire, en vérifiant le placement du micro et les bruits parasites.</p>
+<p>Le diagnostic <b>HighResB</b> affiche, lorsqu’elle est disponible, une estimation de l’inharmonicité tirée des pics spectraux. Il sert à examiner la note sélectionnée. L’absence d’estimation peut indiquer que les pics disponibles ne suffisent pas.</p>
+<p>Enregistrez le projet au format <b>.ept</b> lorsque la prise est terminée.</p>
+
+<a name="calcul"></a>
+<h2>3. Calculer et choisir une courbe</h2>
+<ol>
+<li>Ouvrez l’onglet <b>Calcul</b> et sélectionnez l’algorithme de calcul. Pour les essais V2, choisissez le minimiseur d’entropie V2.</li>
+<li>Vérifiez les paramètres de recherche, puis démarrez le calcul. Certaines comparaisons demandent plusieurs passes.</li>
+<li>Lorsque plusieurs résultats sont proposés, parcourez les courbes avec les flèches. Examinez leur forme, les graves et les aigus, ainsi que les valeurs affichées. Validez la courbe souhaitée avec <b>Choisir cette courbe</b>.</li>
+<li>Le bouton <b>Évaluer</b> permet de mesurer la courbe courante. Vous pouvez ajuster les marqueurs de la courbe et enregistrer à nouveau le projet.</li>
+</ol>
+<p>Les indicateurs dépendent des réglages et des spectres utilisés. Comparez les résultats à paramètres identiques et vérifiez à l’oreille les passages qui vous semblent inhabituels.</p>
+
+<a name="accord"></a>
+<h2>4. Accorder le piano</h2>
+<p>Dans l’onglet <b>Accord</b>, jouez une note et ajustez la corde pour centrer l’indicateur de l’analyseur. La note est reconnue automatiquement. Vous pouvez aussi sélectionner une touche et forcer sa reconnaissance.</p>
+<p>Pour les unissons, accordez d’abord une corde de référence, puis les autres à l’oreille par rapport à celle-ci. Sauvegardez votre travail régulièrement.</p>
+<h2>Précautions</h2>
+<p>L’accordage exige une formation et une pratique adaptées. Une tension excessive peut endommager l’instrument. En cas de doute, faites appel à un accordeur qualifié.</p>
+<p><a href="qrc:/tutorial/tutorial_v1_fr.html">Consulter le guide historique V1</a></p>
 </body>
 </html>

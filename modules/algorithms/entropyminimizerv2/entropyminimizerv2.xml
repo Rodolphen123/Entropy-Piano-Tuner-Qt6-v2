@@ -24,7 +24,7 @@
     </param>
     <param id="comparisonLambda" type="list" default="all">
         <label><string>Comparison lambda</string><string lang="fr">Lambda de comparaison</string></label>
-        <description><string>Fixed lambda values for comparison mode.</string><string lang="fr">Valeurs testées en comparaison et en mode compact. Le choix fort teste uniquement 5e-5.</string></description>
+        <description><string>Fixed lambda values for comparison modes.</string><string lang="fr">Valeurs testées séparément dans les modes de comparaison, y compris la comparaison réduite. Le choix fort teste uniquement 5e-5. Les résultats sont classés avec un lambda commun de 2e-5, ou 5e-5 pour le choix fort.</string></description>
         <entry value="production"><string>1e-5 and 2e-5</string><string lang="fr">1e-5 et 2e-5</string></entry>
         <entry value="strong"><string>5e-5 only</string><string lang="fr">5e-5 seul</string></entry>
         <entry value="all"><string>1e-5, 2e-5, 5e-5</string></entry>
@@ -33,9 +33,9 @@
         <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
         <description><string>Weight of the curvature penalty in J = H_moteur + lambda * R_Break. Zero is diagnostic-only when used as a scalar pass.</string><string lang="fr">Poids de R_break dans J = H_moteur + lambda × R_break. En recherche standard, ce réglage est utilisé si « Suite de lambda » est vide. En comparaison, les valeurs 1e-5 et 2e-5 sont fixes.</string></description>
     </param>
-    <param id="bassAnchorWeight" type="double" default="0.0" min="0.0" max="0.0005" slider="true" spinBox="true" precision="6">
+    <param id="bassAnchorWeight" type="double" default="0.000002" min="0.0" max="0.0005" slider="true" spinBox="true" precision="6">
         <label><string>Bass anchor weight</string><string lang="fr">Rappel des graves vers C13-bis-B</string></label>
-        <description><string>Quadratic penalty for bass deviations from the initial curve. Zero disables the anchor.</string><string lang="fr">Ajoute au coût une pénalité quadratique pour les écarts des touches sous le Break à la courbe initiale C13-bis-B. Zéro désactive le rappel. Essai proposé : 5e-5.</string></description>
+        <description><string>Quadratic penalty for bass deviations from the initial curve. Zero disables the anchor.</string><string lang="fr">Ajoute au coût une pénalité quadratique pour les écarts des touches sous le Break à la courbe initiale C13-bis-B. Zéro désactive le rappel. Défaut : 0,000002.</string></description>
     </param>
     <param id="lambdaSchedule" type="list" default="">
         <label><string>Lambda continuation schedule</string><string lang="fr">Suite de lambda (continuation)</string></label>
@@ -114,6 +114,22 @@
 			<string lang="zh">第一根裸弦的键索引。键 [0 .. breakKeyIndex-1] 为缠弦低音，键 [breakKeyIndex .. N-1] 为裸弦。ln(B) 的稳健拟合在每个分段上独立进行。0 表示使用钢琴信息中的 numberOfBassKeys（默认）。</string>
 		</description>
 	</param>
+    <param id="extraCurvatureTransitions" type="list" default="off">
+        <label><string>Additional curvature transitions</string><string lang="fr">Transitions supplémentaires de courbure</string></label>
+        <description><string>Apply the Break weight to additional boundaries.</string><string lang="fr">Applique l’atténuation du Break aux deux termes de courbure qui chevauchent chaque transition choisie. Les indices commencent à 0.</string></description>
+        <entry value="off"><string>Main Break only</string><string lang="fr">Break seul</string></entry>
+        <entry value="first"><string>Break + first transition</string><string lang="fr">Break + transition 1</string></entry>
+        <entry value="second"><string>Break + second transition</string><string lang="fr">Break + transition 2</string></entry>
+        <entry value="both"><string>All three transitions</string><string lang="fr">Les trois transitions</string></entry>
+    </param>
+    <param id="extraCurvatureBreak1" type="int" default="12" min="1" max="127" slider="false" spinBox="true">
+        <label><string>First extra transition index</string><string lang="fr">Indice de la transition 1</string></label>
+        <description><string>First key after the transition, zero based.</string><string lang="fr">Indice, à partir de 0, de la première touche après la transition. Sur le Gaveau, 12 correspond au passage aux cordes doubles.</string></description>
+    </param>
+    <param id="extraCurvatureBreak2" type="int" default="56" min="1" max="127" slider="false" spinBox="true">
+        <label><string>Second extra transition index</string><string lang="fr">Indice de la transition 2</string></label>
+        <description><string>First key after the transition, zero based.</string><string lang="fr">Indice, à partir de 0, de la première touche après la transition. 56 est le point d’essai du Gaveau pour le changement de chevalet.</string></description>
+    </param>
     <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
         <label><string>Break curvature weight</string><string lang="fr">Atténuation de courbure au Break</string></label>
         <description><string>Curvature weight for the two second-difference terms spanning the Break.</string><string lang="fr">Facteur appliqué aux deux termes de R_break qui traversent la rupture entre cordes filées et cordes nues. 0 les ignore, 1 ne les atténue pas ; 0,1 est le défaut. L'effet sur la recherche dépend aussi de lambda. R_break reste affiché même si lambda vaut 0.</string></description>
@@ -153,8 +169,8 @@
         <entry value="legacy"><string>Legacy (6:3 / 10:5)</string><string lang="fr">Ancienne méthode (6:3 / 10:5)</string></entry>
     </param>
 
-    <param id="bassPartialWeightProfile" type="list" default="off">
-        <label><string>Bass partial weighting</string><string lang="fr">Pondération des partiels graves</string></label>
+    <param id="bassPartialWeightProfile" type="list" default="0.10,0.14,0.20,0.31,0.50,0.80,1.00,0.80,0.50,0.31,0.20,0.14,0.10,0.08,0.06,0.05,0.04,0.03,0.03,0.02">
+        <label><string>Bass partial weighting</string><string lang="fr">Profil de pondération</string></label>
         <description><string>Weight spectral bins by estimated partial rank below the Break. Profiles contain one coefficient per rank, starting at 1. Ranks beyond the list are zero.</string><string lang="fr">Pondère les bins selon le rang estimé du partiel sous le Break. Les coefficients sont définis dans les valeurs des profils XML, à partir du rang 1. Les rangs au-delà de la liste reçoivent zéro.</string></description>
         <entry value="off"><string>Off</string><string lang="fr">Désactivée</string></entry>
         <entry value="0.10,0.14,0.20,0.31,0.50,0.80,1.00,0.80,0.50,0.31,0.20,0.14,0.10,0.08,0.06,0.05,0.04,0.03,0.03,0.02"><string>C6 standard (centre 7)</string><string lang="fr">C6 standard (centre 7)</string></entry>
@@ -164,8 +180,8 @@
         <entry value="1.00,1.00,1.00,1.00,1.00,1.00,0.75,0.50,0.25,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00,0.00"><string>Flat then taper 7–9</string><string lang="fr">Plateau puis décroissance 7–9</string></entry>
     </param>
 
-    <param id="bassPartialScope" type="list" default="octave_fade">
-        <label><string>Bass weighting range</string><string lang="fr">Portée de la pondération grave</string></label>
+    <param id="bassPartialScope" type="list" default="break">
+        <label><string>Bass weighting range</string><string lang="fr">Étendue du profil</string></label>
         <description><string>Range of partial weighting below the Break.</string><string lang="fr">La première touche du clavier sert de départ. Le fondu ramène progressivement la pondération vers le spectre normal sur quatre touches supplémentaires, au maximum jusqu’au Break.</string></description>
         <entry value="octave_fade"><string>12 keys + 4-key fade</string><string lang="fr">12 touches + fondu sur 4</string></entry>
         <entry value="octave"><string>12 keys</string><string lang="fr">12 touches</string></entry>
@@ -174,8 +190,8 @@
         <entry value="break"><string>Up to the Break</string><string lang="fr">Jusqu’au Break</string></entry>
     </param>
 
-    <param id="bassLowPartialsPolicy" type="list" default="inject_n13">
-        <label><string>Bass low partials</string><string lang="fr">Partiels graves</string></label>
+    <param id="bassLowPartialsPolicy" type="list" default="off">
+        <label><string>Bass low partials</string><string lang="fr">Injection des partiels graves</string></label>
         <description><string>Experimental low-partial reinforcement.</string><string lang="fr">Injection expérimentale des partiels 1 à 3 sous le Break lorsque la fondamentale brute est faible.</string></description>
         <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
         <entry value="inject_n13"><string>Reinforce partials 1–3</string><string lang="fr">Renforcer les partiels 1 à 3</string></entry>
@@ -218,6 +234,14 @@
 		<entry value="t4">
 			<string>Complement + T4 fundamental (experimental)</string>
 			<string lang="fr">Compléter + fondamentale T4 (expérimental)</string>
+		</entry>
+		<entry value="filtered">
+			<string>Complement + filter</string>
+			<string lang="fr">Compléter + filtrer</string>
+		</entry>
+		<entry value="filtered_t4">
+			<string>Complement + filter + T4</string>
+			<string lang="fr">Compléter + filtrer + T4</string>
 		</entry>
 		<entry value="off">
 			<string>Off (do nothing)</string>

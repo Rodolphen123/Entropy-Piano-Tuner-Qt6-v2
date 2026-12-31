@@ -92,6 +92,7 @@ private:
     QLabel* mEntropyMoteurLabel;   ///< V2 (2.4): H_moteur (H_rec, H_courbe, ΔH)
     QLabel* mEntropyCommunLabel;   ///< V2 (2.4): H_commun (H_rec, H_courbe, ΔH)
     QLabel* mBreakPenaltyLabel;    ///< V2 (3.4): R_break de la courbe courante
+    QLabel* mObjectiveLabel;       ///< J avec le lambda de sélection
     QWidget* mCandidateControlsWidget;
     QPushButton* mPreviousCandidateButton;
     QPushButton* mNextCandidateButton;

@@ -169,7 +169,7 @@ bool EntropyEvaluator::prepare(const Parameters &params,
                 params.bassLowPartialsExponent, params.bassLowPartialsRawRatioThreshold);
             AP.setBassPartialWeightProfile(params.bassPartialWeightProfile);
             AP.setBassPartialScope(params.bassPartialScope);
-            if (params.highFrequencyPeaksPolicy == 3 || params.bassLowPartialsEnabled)
+            if (params.highFrequencyPeaksPolicy == 3 || params.highFrequencyPeaksPolicy == 5 || params.bassLowPartialsEnabled)
             {
                 if (rawSpectra) AP.captureRawFundamentalFractions(*rawSpectra);
                 else

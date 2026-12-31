@@ -91,6 +91,7 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
     QHBoxLayout* breakLayout = new QHBoxLayout;
     mainLayout->addLayout(breakLayout);
     breakLayout->addWidget(mBreakPenaltyLabel = new QLabel(tr("R_break = —")));
+    breakLayout->addWidget(mObjectiveLabel = new QLabel(tr("J = —")));
     breakLayout->addStretch();
 
     QHBoxLayout *statusTextLayout = new QHBoxLayout;
@@ -219,6 +220,7 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             mEntropyMoteurLabel->setText(tr("—"));
             mEntropyCommunLabel->setText(tr("—"));
             mBreakPenaltyLabel->setText(tr("R_break = —"));
+            mObjectiveLabel->setText(tr("J = —"));
             mMethodParametersLabel->clear();
             // we started this calculation
             mStatusLabel->setText(tr("Calculation started"));
@@ -292,6 +294,7 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         mEntropyMoteurLabel->setText(tr("—"));
         mEntropyCommunLabel->setText(tr("—"));
         mBreakPenaltyLabel->setText(tr("R_break = —"));
+        mObjectiveLabel->setText(tr("J = —"));
         updateTitle();
     }
     else if (m->getType() == Message::MSG_CLEAR_RECORDING
@@ -313,12 +316,14 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             mEntropyMoteurLabel->setText(tr("Préparation de l’évaluation…"));
             mEntropyCommunLabel->setText(tr("Préparation de l’évaluation…"));
             mBreakPenaltyLabel->setText(tr("R_break = —"));
+            mObjectiveLabel->setText(tr("J = —"));
             return;
         }
         if (meu->hasFailed()) {
             mEntropyMoteurLabel->setText(tr("Évaluation indisponible"));
             mEntropyCommunLabel->setText(tr("Évaluation indisponible"));
             mBreakPenaltyLabel->setText(tr("R_break = —"));
+            mObjectiveLabel->setText(tr("J = —"));
             mEvaluateButton->setEnabled(!mCalculationInProgress);
             return;
         }
@@ -343,6 +348,10 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         mBreakPenaltyLabel->setText(meu->hasBreakValue()
             ? tr("R_break = %1 cents²").arg(meu->getRBreak(), 0, 'f', 3)
             : tr("R_break = —"));
+        mObjectiveLabel->setText(meu->hasObjective()
+            ? tr("J = %1 (λ = %2)").arg(meu->getObjective(), 0, 'f', 6)
+                .arg(meu->getSelectionLambda(), 0, 'g', 4)
+            : tr("J = —"));
     }
     else if (m->getType() == Message::MSG_TUNING_CANDIDATES)
     {

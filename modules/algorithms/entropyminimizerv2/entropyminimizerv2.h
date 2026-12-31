@@ -25,6 +25,7 @@
 
 #include "core/calculation/algorithmplugin.h"
 #include "incrementalentropyaccumulator.h"
+#include "curvaturetransitions.h"
 #include <chrono>
 #include <functional>
 #include <mutex>
@@ -107,6 +108,7 @@ private:
         const std::vector<unsigned char>& active) const;
     double computeObjective(double h, double r, double lambda,
         const std::vector<double>& pitches, const std::vector<unsigned char>& active) const;
+    CurvatureTransitions curvatureTransitions(int breakKey) const;
     double computeCurvaturePenalty(const std::vector<double>& pitches,
         const std::vector<unsigned char>& active) const;
     void rebuildAccumulatorFor(const std::vector<double>& pitches,

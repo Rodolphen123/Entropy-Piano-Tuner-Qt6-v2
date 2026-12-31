@@ -165,6 +165,7 @@ private:
     // synthetique) au lieu d'ecraser. Retourne le nombre de bins effectivement
     // renforces (touched) et le gain maximal (maxGain), pour la journalisation.
     void applyHighFrequencyComplement(Key& key, int& touched, double& maxGain);
+    int filterHighFrequencyOutsidePartials(Key& key);
     bool applyT4Fundamental(int keyIndex, double totalBeforeComplement);
 
     Piano &mPiano;

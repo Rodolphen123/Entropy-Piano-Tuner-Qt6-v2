@@ -64,7 +64,7 @@ public:
     // Paramètres de prétraitement (transmis depuis le XML de l'algorithme).
     struct Parameters
     {
-        int    highFrequencyPeaksPolicy = 2;   // 0=legacy, 1=off, 2=complement, 3=T4
+        int    highFrequencyPeaksPolicy = 2;   // 0=legacy, 1=off, 2=complement, 3=T4, 4=filtered, 5=filtered+T4
         double t4Weight                  = 0.20;
         bool   bassLowPartialsEnabled     = true;
         double bassLowPartialsWeight      = 0.20;
@@ -77,6 +77,8 @@ public:
         double mollifierScale           = 1.0;
         double maxBassWidth             = 50.0;
         double breakAttenuation         = 0.1;
+        int extraCurvatureBreak1        = 0;
+        int extraCurvatureBreak2        = 0;
         double upperCutoffHz            = 8000.0; // 0 = automatic
     };
 

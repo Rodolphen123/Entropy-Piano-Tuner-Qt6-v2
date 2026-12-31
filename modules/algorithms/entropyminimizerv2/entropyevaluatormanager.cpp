@@ -26,6 +26,7 @@
 
 
 #include "entropyevaluatormanager.h"
+#include "curvaturetransitions.h"
 #include "core/piano/pianomanager.h"
 
 #include <algorithm>
@@ -93,7 +94,8 @@ namespace entropyminimizerv2
             int breakKey = params.breakKeyIndex > 0
                 ? params.breakKeyIndex : piano.getKeyboard().getNumberOfBassKeys();
             breakKey = std::max(1, std::min(keyCount - 1, breakKey));
-            const double alpha = std::max(0.0, std::min(1.0, params.breakAttenuation));
+            const CurvatureTransitions transitions{breakKey, params.extraCurvatureBreak1,
+                params.extraCurvatureBreak2, params.breakAttenuation};
             const int keyA4 = piano.getKeyboard().getKeyNumberOfA4();
             std::vector<double> pitches(static_cast<size_t>(keyCount), 0.0);
             for (int k = 0; k < keyCount; ++k)
@@ -108,7 +110,7 @@ namespace entropyminimizerv2
             double result = 0.0;
             for (int center = 1; center + 1 < keyCount; ++center)
             {
-                const double weight = (center == breakKey - 1 || center == breakKey) ? alpha : 1.0;
+                const double weight = transitions.weight(center);
                 const double secondDifference = pitches[static_cast<size_t>(center + 1)]
                     - 2.0 * pitches[static_cast<size_t>(center)]
                     + pitches[static_cast<size_t>(center - 1)];
@@ -151,6 +153,7 @@ namespace entropyminimizerv2
     {
         std::lock_guard<std::mutex> lock(mMutex);
         mParams = p;
+        mObjectiveInitialPitch.clear();
         mMoteurSpectra.clear();
         mCommunSpectra.clear();
         mMoteurSpectraCalculate.clear();
@@ -159,6 +162,16 @@ namespace entropyminimizerv2
         mAccumulatorsReady = false;
         mPrepared = false;
         ++mPreparationGeneration;
+    }
+
+    void EntropyEvaluatorManager::setObjectiveReference(double lambda, double anchorWeight,
+        int anchorEnd, const std::vector<double>& initialPitch)
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        mSelectionLambda = lambda;
+        mAnchorWeight = anchorWeight;
+        mAnchorEnd = anchorEnd;
+        mObjectiveInitialPitch = initialPitch;
     }
 
     void EntropyEvaluatorManager::setPreparedSpectra(
@@ -197,6 +210,7 @@ namespace entropyminimizerv2
             auto mpf = std::static_pointer_cast<MessageProjectFile>(m);
             std::lock_guard<std::mutex> lock(mMutex);
             mPiano = &mpf->getPiano();
+            mObjectiveInitialPitch.clear();
             mMoteurSpectra.clear();
             mCommunSpectra.clear();
             mMoteurSpectraCalculate.clear();
@@ -418,6 +432,27 @@ namespace entropyminimizerv2
         const double hCourbeMoteur = MathTools::computeEntropy(curveMoteur);
         const double hCourbeCommun = MathTools::computeEntropy(curveCommun);
         const double rBreak = computeBreakPenalty(*mPiano, mParams);
+        const int keyCount = mPiano->getKeyboard().getNumberOfKeys();
+        const bool objectiveAvailable = mObjectiveInitialPitch.size() == static_cast<size_t>(keyCount);
+        double objective = 0.0;
+        if (objectiveAvailable)
+        {
+            double anchor = 0.0;
+            const int a4 = mPiano->getKeyboard().getKeyNumberOfA4();
+            const int end = std::clamp(mAnchorEnd, 0, keyCount);
+            for (int k = 0; k < end; ++k)
+            {
+                double f = mPiano->getKey(k).getComputedFrequency();
+                if (f <= 0.0) f = mPiano->getKey(k).getRecordedFrequency();
+                if (f <= 0.0) continue;
+                const double et = 440.0 * std::pow(2.0, (k - a4) / 12.0);
+                const double pitch = 1200.0 * std::log(f / et) / MathTools::LOG2;
+                const double delta = pitch - mObjectiveInitialPitch[static_cast<size_t>(k)];
+                anchor += delta * delta;
+            }
+            objective = hCourbeMoteur + mSelectionLambda * rBreak + mAnchorWeight * anchor;
+        }
+        const double selectionLambda = mSelectionLambda;
 
         LogI("EntropyEvaluatorManager: H_rec_moteur=%.6f H_courbe_moteur=%.6f "
             "H_rec_commun=%.6f H_courbe_commun=%.6f R_Break=%.6f",
@@ -426,7 +461,7 @@ namespace entropyminimizerv2
         lock.unlock();
         MessageHandler::send<MessageEntropyUpdate>(
             hRecMoteur, hCourbeMoteur, hRecCommun, hCourbeCommun,
-            true, false, false, rBreak, true);
+            true, false, false, rBreak, true, objective, selectionLambda, objectiveAvailable);
     }
 
 } // namespace entropyminimizerv2

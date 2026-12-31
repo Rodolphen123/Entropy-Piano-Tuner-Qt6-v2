@@ -1,5 +1,8 @@
-call "E:\DEV\VC\Auxiliary\Build\vcvarsall.bat" x64
-set PATH=%PATH%;C:\Qt\6.10.2\msvc2022_64\bin
-if exist .qmake.stash del .qmake.stash
-qmake -spec win32-msvc entropypianotuner.pro
+@echo off
+setlocal
+cd /d "%~dp0" || exit /b 1
+call "%~dp0build_environment.bat" || exit /b 1
+if exist ".qmake.stash" del ".qmake.stash"
+qmake -spec win32-msvc entropypianotuner.pro || exit /b 1
 nmake
+exit /b %errorlevel%

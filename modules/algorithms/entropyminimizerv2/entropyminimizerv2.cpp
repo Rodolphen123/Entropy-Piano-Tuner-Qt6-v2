@@ -359,6 +359,8 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         if (pol == "off")         policy = 1;
         else if (pol == "legacy") policy = 0;
         else if (pol == "t4") policy = 3;
+        else if (pol == "filtered") policy = 4;
+        else if (pol == "filtered_t4") policy = 5;
         else if (pol != "complement")
         {
             LogW("EntropyMinimizerV2: highFrequencyPeaksPolicy '%s' inconnue, "
@@ -390,8 +392,8 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
     const double t4Weight = mParameters && mParameters->hasDoubleParameter("t4Weight")
         ? mParameters->getDoubleParameter("t4Weight") : 0.20;
     AP.setT4Options(t4Weight, mUpperCutoff);
-    const bool bassPartialsEnabled = !mParameters || !mParameters->hasStringParameter("bassLowPartialsPolicy")
-        || mParameters->getStringParameter("bassLowPartialsPolicy") == "inject_n13";
+    const bool bassPartialsEnabled = mParameters && mParameters->hasStringParameter("bassLowPartialsPolicy")
+        && mParameters->getStringParameter("bassLowPartialsPolicy") == "inject_n13";
     const auto bassOption = [this](const char* id, double fallback)
     {
         return mParameters && mParameters->hasDoubleParameter(id) ? mParameters->getDoubleParameter(id) : fallback;
@@ -401,12 +403,13 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
     const double bassThreshold = bassOption("bassLowPartialsRawRatioThreshold", 0.20);
     AP.setBassLowPartialsOptions(bassPartialsEnabled, bassWeight, bassExponent, bassThreshold);
     const std::string bassPartialProfile = mParameters && mParameters->hasStringParameter("bassPartialWeightProfile")
-        ? mParameters->getStringParameter("bassPartialWeightProfile") : "off";
+        ? mParameters->getStringParameter("bassPartialWeightProfile")
+        : "0.10,0.14,0.20,0.31,0.50,0.80,1.00,0.80,0.50,0.31,0.20,0.14,0.10,0.08,0.06,0.05,0.04,0.03,0.03,0.02";
     AP.setBassPartialWeightProfile(bassPartialProfile);
     const std::string bassPartialScope = mParameters && mParameters->hasStringParameter("bassPartialScope")
-        ? mParameters->getStringParameter("bassPartialScope") : "octave_fade";
+        ? mParameters->getStringParameter("bassPartialScope") : "break";
     AP.setBassPartialScope(bassPartialScope);
-    if (AP.getHighFrequencyPeaksPolicy() == 3 || bassPartialsEnabled)
+    if (AP.getHighFrequencyPeaksPolicy() == 3 || AP.getHighFrequencyPeaksPolicy() == 5 || bassPartialsEnabled)
         AP.captureRawFundamentalFractions(rawSpectra);
 
     // L'extrapolation de B invalide le cache via setMeasuredInharmonicity().
@@ -557,6 +560,11 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
             ? mParameters->getDoubleParameter("upperCutoffHz") : 8000.0;
         evalParams.breakAttenuation = mParameters->hasDoubleParameter("breakAttenuation")
             ? mParameters->getDoubleParameter("breakAttenuation") : 0.1;
+        const auto extraTransitions = curvatureTransitions(0);
+        evalParams.extraCurvatureBreak1 = extraTransitions.first;
+        evalParams.extraCurvatureBreak2 = extraTransitions.second;
+        LogI("Curvature transitions: extra indices=%d,%d, weight=%.3f (0=disabled)",
+            extraTransitions.first, extraTransitions.second, extraTransitions.alpha);
 
         // Synchronise les paramètres utilisés par le bouton Évaluer avec le
         // moteur effectivement lancé.
@@ -973,7 +981,7 @@ int EntropyMinimizer::bassAnchorEnd() const
 double EntropyMinimizer::bassAnchorWeight() const
 {
     const double weight = mParameters && mParameters->hasDoubleParameter("bassAnchorWeight")
-        ? mParameters->getDoubleParameter("bassAnchorWeight") : 0.0;
+        ? mParameters->getDoubleParameter("bassAnchorWeight") : 0.000002;
     return std::isfinite(weight) ? std::max(0.0, weight) : 0.0;
 }
 
@@ -998,6 +1006,21 @@ double EntropyMinimizer::computeObjective(double h, double r, double lambda,
     return h + lambda * r + (weight > 0.0 ? weight * computeBassAnchorPenalty(pitches, active) : 0.0);
 }
 
+CurvatureTransitions EntropyMinimizer::curvatureTransitions(int breakKey) const
+{
+    const std::string mode = mParameters && mParameters->hasStringParameter("extraCurvatureTransitions")
+        ? mParameters->getStringParameter("extraCurvatureTransitions") : "off";
+    const int first = mParameters && mParameters->hasIntParameter("extraCurvatureBreak1")
+        ? mParameters->getIntParameter("extraCurvatureBreak1") : 12;
+    const int second = mParameters && mParameters->hasIntParameter("extraCurvatureBreak2")
+        ? mParameters->getIntParameter("extraCurvatureBreak2") : 56;
+    const double alpha = mParameters && mParameters->hasDoubleParameter("breakAttenuation")
+        ? mParameters->getDoubleParameter("breakAttenuation") : 0.1;
+    return makeCurvatureTransitions(breakKey, curvatureTransitionMode(mode),
+        first > 0 && first < mNumberOfKeys ? first : 0,
+        second > 0 && second < mNumberOfKeys ? second : 0, alpha);
+}
+
 double EntropyMinimizer::computeCurvaturePenalty(
     const std::vector<double>& pitches, const std::vector<unsigned char>& active) const
 {
@@ -1010,9 +1033,7 @@ double EntropyMinimizer::computeCurvaturePenalty(
         else breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
     }
     breakKey = std::max(1, std::min(static_cast<int>(pitches.size()) - 1, breakKey));
-    double alphaBreak = 0.1;
-    if (mParameters && mParameters->hasDoubleParameter("breakAttenuation"))
-        alphaBreak = std::max(0.0, std::min(1.0, mParameters->getDoubleParameter("breakAttenuation")));
+    const auto transitions = curvatureTransitions(breakKey);
 
     double result = 0.0;
     for (int center = 1; center + 1 < static_cast<int>(pitches.size()); ++center)
@@ -1022,7 +1043,7 @@ double EntropyMinimizer::computeCurvaturePenalty(
                 || !active[static_cast<size_t>(center)]
                 || !active[static_cast<size_t>(center + 1)]))
             continue;
-        double weight = (center == breakKey - 1 || center == breakKey) ? alphaBreak : 1.0;
+        const double weight = transitions.weight(center);
         const double secondDifference = pitches[static_cast<size_t>(center + 1)]
             - 2.0 * pitches[static_cast<size_t>(center)]
             + pitches[static_cast<size_t>(center - 1)];
@@ -1085,15 +1106,14 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             const int configured = mParameters->getIntParameter("breakKeyIndex");
             if (configured > 0) breakKey = configured;
         }
-        const double alpha = mParameters && mParameters->hasDoubleParameter("breakAttenuation")
-            ? std::max(0.0, std::min(1.0, mParameters->getDoubleParameter("breakAttenuation"))) : 0.1;
+        const auto transitions = curvatureTransitions(breakKey);
         auto term = [&](int center, double replacement)
         {
             if (center < 1 || center + 1 >= mNumberOfKeys) return 0.0;
             if (active.size() == pitches.size()
                 && (!active[static_cast<size_t>(center-1)] || !active[static_cast<size_t>(center)]
                     || !active[static_cast<size_t>(center+1)])) return 0.0;
-            double w = (center == breakKey-1 || center == breakKey) ? alpha : 1.0;
+            const double w = transitions.weight(center);
             auto at = [&](int index)
             { return index == key ? replacement : pitches[static_cast<size_t>(index)]; };
             const double d = at(center+1) - 2.0*at(center) + at(center-1);
@@ -1541,12 +1561,10 @@ bool EntropyMinimizer::computeLeastSquaresCandidate(CandidateResult& candidate,
         mParameters->getIntParameter("breakKeyIndex") > 0)
         breakKey = mParameters->getIntParameter("breakKeyIndex");
     breakKey = std::max(1, std::min(n-1, breakKey));
-    double alpha = 0.1;
-    if (mParameters && mParameters->hasDoubleParameter("breakAttenuation"))
-        alpha = std::max(0.0, std::min(1.0, mParameters->getDoubleParameter("breakAttenuation")));
+    const auto transitions = curvatureTransitions(breakKey);
     for (int k = 1; k+1 < n; ++k)
         addTerm({{k-1, 1.0}, {k, -2.0}, {k+1, 1.0}}, 0.0,
-            muSmooth * ((k == breakKey-1 || k == breakKey) ? alpha : 1.0));
+            muSmooth * transitions.weight(k));
     // Projected Gauss-Seidel on the continuous box.
     bool converged = false;
     for (int iteration = 0; iteration < 10000 && !stopped(); ++iteration)
@@ -2118,17 +2136,14 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
     using Clock = std::chrono::steady_clock;
     const auto stopped = [&]() { return terminateThread() || Clock::now() >= deadline; };
     const std::vector<unsigned char> active(static_cast<size_t>(mNumberOfKeys), 1);
-    const bool reducedMode = mParameters && mParameters->hasStringParameter("searchMode")
-        && mParameters->getStringParameter("searchMode") == "reduced";
     const std::string lambdaMode = mParameters && mParameters->hasStringParameter("comparisonLambda")
         ? mParameters->getStringParameter("comparisonLambda") : "production";
-    const double referenceLambda = !reducedMode && lambdaMode == "strong" ? 5e-5 : 2e-5;
-    const std::vector<double> lambdas = reducedMode ? std::vector<double>{2e-5}
-        : lambdaMode == "strong" ? std::vector<double>{5e-5}
+    const double referenceLambda = lambdaMode == "strong" ? 5e-5 : 2e-5;
+    const std::vector<double> lambdas = lambdaMode == "strong" ? std::vector<double>{5e-5}
         : lambdaMode == "all" ? std::vector<double>{1e-5, 2e-5, 5e-5}
         : std::vector<double>{1e-5, 2e-5};
     const double scales[] = {4.0, 3.0, 2.0, 1.0};
-    const std::string scaleMode = reducedMode ? "two" : mParameters && mParameters->hasStringParameter("multiScale")
+    const std::string scaleMode = mParameters && mParameters->hasStringParameter("multiScale")
         ? mParameters->getStringParameter("multiScale") : "medium";
     using ScaleIndices = std::vector<size_t>;
     const std::vector<ScaleIndices> scaleVariants = scaleMode == "compare134"
@@ -2177,9 +2192,7 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         && mParameters->getIntParameter("breakKeyIndex") > 0)
         breakKey = mParameters->getIntParameter("breakKeyIndex");
     breakKey = std::max(1, std::min(mNumberOfKeys - 1, breakKey));
-    double breakWeight = 0.1;
-    if (mParameters && mParameters->hasDoubleParameter("breakAttenuation"))
-        breakWeight = std::max(0.0, std::min(1.0, mParameters->getDoubleParameter("breakAttenuation")));
+    const auto transitions = curvatureTransitions(breakKey);
     auto localCurvature = [&](const std::vector<double>& curve, int key, double value)
     {
         double result = 0.0;
@@ -2187,7 +2200,7 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         {
             const auto pitch = [&](int k) { return k == key ? value : curve[static_cast<size_t>(k)]; };
             const double d = pitch(center + 1) - 2.0 * pitch(center) + pitch(center - 1);
-            result += (center == breakKey - 1 || center == breakKey ? breakWeight : 1.0) * d * d;
+            result += transitions.weight(center) * d * d;
         }
         return result;
     };
@@ -2576,11 +2589,9 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         || mParameters->getStringParameter("searchMode") != "standard";
     const bool useMultiScale = compareMethods && (!mParameters || !mParameters->hasStringParameter("multiScale")
         || mParameters->getStringParameter("multiScale") != "off");
-    const std::string scaleMode = reducedMode ? "two" : useMultiScale && mParameters && mParameters->hasStringParameter("multiScale")
+    const std::string scaleMode = useMultiScale && mParameters && mParameters->hasStringParameter("multiScale")
         ? mParameters->getStringParameter("multiScale") : "";
-    const std::vector<double> mollifierScaleSchedule = mParameters && mParameters->hasStringParameter("searchMode")
-        && mParameters->getStringParameter("searchMode") == "reduced"
-        ? std::vector<double>{2.0, 1.0} : !useMultiScale
+    const std::vector<double> mollifierScaleSchedule = !useMultiScale
         ? std::vector<double>{1.0} : scaleMode == "three" || scaleMode == "compare134"
         ? std::vector<double>{3.0, 1.0} : std::vector<double>{4.0, 2.0, 1.0};
     if (mParameters)
@@ -2636,7 +2647,9 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         && mParameters->getStringParameter("comparisonLambda") == "strong";
     const bool allComparison = mParameters && mParameters->hasStringParameter("comparisonLambda")
         && mParameters->getStringParameter("comparisonLambda") == "all";
-    const double selectionLambda = reducedMode ? 2e-5 : compareMethods ? (strongComparison ? 5e-5 : 2e-5) : lambdaSchedule.back();
+    const double selectionLambda = compareMethods ? (strongComparison ? 5e-5 : 2e-5) : lambdaSchedule.back();
+    EntropyEvaluatorManager::getInstance().setObjectiveReference(
+        selectionLambda, bassAnchorWeight(), bassAnchorEnd(), mInitialPitch);
     std::vector<const Key::SpectrumType*> bankSources;
     bankSources.reserve(static_cast<size_t>(mNumberOfKeys));
     for (int k = 0; k < mNumberOfKeys; ++k)
@@ -2759,9 +2772,9 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
                 const double baseTotal = mParameters && mParameters->hasStringParameter("searchMode")
                     && (mParameters->getStringParameter("searchMode") == "compact"
                         || mParameters->getStringParameter("searchMode") == "reduced") ? 4.0 : 112.0;
-                const double total = (postCompare ? initialCandidates.size() * 2.0 * 3.0 * 2.0 : baseTotal)
-                    * (scaleMode == "compare134" ? 3.0 : 1.0)
-                    * (strongComparison ? 0.5 : allComparison ? 1.5 : 1.0);
+                const double lambdaCount = strongComparison ? 1.0 : allComparison ? 3.0 : 2.0;
+                const double total = (postCompare ? initialCandidates.size() * 2.0 * 3.0 : baseTotal)
+                    * (scaleMode == "compare134" ? 3.0 : 1.0) * lambdaCount;
                 setProgressAtLeast(0.60 + 0.36 * std::min(1.0, finished / total));
             });
         if (candidates.empty()) candidates = initialCandidates;
@@ -2978,7 +2991,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         best->commonEntropy = mH_courbe_commun;
         MessageHandler::send<MessageEntropyUpdate>(mH_rec_moteur, mH_courbe_moteur,
             mH_rec_commun, mH_courbe_commun, true, false, false,
-            best->curvature, true);
+            best->curvature, true, best->objective, selectionLambda, true);
         EntropyEvaluatorManager::getInstance().setPreparedSpectra(
             std::move(mMoteurSpectra), std::move(mCommunSpectra),
             std::move(mMoteurSpectraCalculate), std::move(mCommunSpectraCalculate));
@@ -2986,7 +2999,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     else
     {
         MessageHandler::send<MessageEntropyUpdate>(mH_rec_moteur, mH_courbe_moteur,
-            0.0, 0.0, false, false, false, best->curvature, true);
+            0.0, 0.0, false, false, false, best->curvature, true,
+            best->objective, selectionLambda, true);
     }
     setProgressAtLeast(0.98);
     writeRunLog(candidates, best->id,
@@ -3149,6 +3163,9 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
             parameters.insert(QString::fromStdString(pair.first), pair.second);
     }
     root.insert(QStringLiteral("parameters"), parameters);
+    const auto extraTransitions = curvatureTransitions(0);
+    root.insert(QStringLiteral("extraCurvatureBreak1"), extraTransitions.first);
+    root.insert(QStringLiteral("extraCurvatureBreak2"), extraTransitions.second);
     root.insert(QStringLiteral("effectiveUpperCutoffHz"), Key::IndexToFrequency(mUpperCutoff));
 
     QJsonArray recorded;

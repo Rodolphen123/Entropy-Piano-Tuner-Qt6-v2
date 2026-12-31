@@ -1,3 +1,5 @@
+@echo off
+cd /d "%~dp0" || exit /b 1
 rmdir /s /q thirdparty\fftw3
 git clone https://gitlab.com/chwick/fftw3-qmake.git thirdparty/fftw3
 

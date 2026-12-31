@@ -11,6 +11,7 @@ HEADERS += entropyevaluatormanager.h
 HEADERS += auditorypreprocessing.h
 HEADERS += entropyevaluator.h
 HEADERS += incrementalentropyaccumulator.h
+HEADERS += curvaturetransitions.h
 
 msvc {
     # /fp:precise est indispensable pour :

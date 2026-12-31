@@ -1,8 +1,7 @@
 @echo off
 cd /d "%~dp0"
 echo [1/4] Configuration Qt 6 et Visual Studio x64...
-set PATH=E:\Qt\6.10.2\msvc2022_64\bin;%PATH%
-call "E:\DEV\VC\Auxiliary\Build\vcvarsall.bat" x64
+call "%~dp0build_environment.bat" || exit /b 1
 
 echo [2/4] Nettoyage de logviewer (sans BOM) et generation via qmake...
 powershell -Command "$utf8NoBom = New-Object System.Text.UTF8Encoding $false; Get-ChildItem -Recurse -Include '*.pro','*.pri' | ForEach-Object { $lines = (Get-Content $_.FullName) -replace '^(\s*[^#].*logviewer.*)$', '# $1'; [System.IO.File]::WriteAllLines($_.FullName, $lines, $utf8NoBom) }"

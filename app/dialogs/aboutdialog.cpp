@@ -32,7 +32,6 @@
 
 #include "core/system/eptexception.h"
 #include "core/system/log.h"
-#include "core/system/serverinfo.h"
 #include "core/system/version.h"
 #include "qtconfig.h"
 
@@ -58,13 +57,6 @@ AboutDialog::AboutDialog(QWidget *parent, QString iconPostfix)
                      .arg(tr("Entropy Piano Tuner"), EPT_VERSION_STRING)));
   titleLayout->addStretch();
 
-  QLabel *webpage = new QLabel(QString::fromStdString(
-      "<a href=\"" + serverinfo::SERVER_ADDRESS + "\">" +
-      serverinfo::SERVER_NAME + "</a> - <a href=\"mailto:.org\">Feedback</a>"));
-  QObject::connect(webpage, SIGNAL(linkActivated(QString)), this,
-                   SLOT(onOpenAboutLink(QString)));
-  mainLayout->addWidget(webpage);
-
   QString iconPath = ":/media/images/icon_256x256" + iconPostfix + ".png";
   QTextBrowser *text = new QTextBrowser;
   text->setStyleSheet("background-color: transparent;");
@@ -74,14 +66,13 @@ AboutDialog::AboutDialog(QWidget *parent, QString iconPostfix)
                    SLOT(onOpenAboutUrl(QUrl)));
   mainLayout->addWidget(text);
 
-  QDateTime compileTime(QDateTime::fromString(__TIMESTAMP__));
-
+  const bool french = QLocale().language() == QLocale::French;
+  const auto localText = [french](const char *en, const char *fr) {
+    return QString::fromUtf8(french ? fr : en);
+  };
   const QString buildText =
       tr("Built on %1")
-          .arg(QLocale().toString(compileTime, QLocale::LongFormat));
-  const QString buildByText =
-      tr("by %1 and %2")
-          .arg("Prof. Dr. Haye Hinrichsen", "Christoph Wick M.Sc.");
+          .arg(QString::fromLatin1(__DATE__ " " __TIME__));
 
   QString dependenciesText = tr("Based on");
   dependenciesText.append(" <a href=\"Qt\">Qt</a>, <a "
@@ -103,17 +94,14 @@ AboutDialog::AboutDialog(QWidget *parent, QString iconPostfix)
       ", <a href=\"http://www.music.mcgill.ca/~gary/rtmidi\">RtMidi</a>");
 #endif
 
-  const QString copyrightText =
-      tr("Copyright %1 Dept. of Theor. Phys. III, University of Würzburg. All "
-         "rights reserved.")
-          .arg(compileTime.toString("yyyy"));
+  const QString copyrightText = localText(
+      "Original project © 2016, Department of Theoretical Physics III, University of Würzburg.",
+      "Projet original © 2016, Département de physique théorique III, Université de Würzburg.");
   const QString licenseText =
       tr("This software is licensed under the terms of the %1. The source code "
          "can be accessed at %2.")
           .arg(
-              "<a "
-              "href=\"http://www.gnu.org/licenses/"
-              "gpl-3.0-standalone.html\">GPLv3</a>",
+              "<a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GPLv3+</a>",
               "<a "
               "href=\"https://gitlab.com/tp3/Entropy-Piano-Tuner\">GitLab</a>");
 
@@ -133,8 +121,16 @@ AboutDialog::AboutDialog(QWidget *parent, QString iconPostfix)
   completeText.append("<html><img src=\"" + iconPath +
                       "\" style=\"float: left;\"/>");
 
+  completeText.append(makeParagraphTags(localText(
+      "<b>Original project</b><br>Prof. Dr. Haye Hinrichsen and Christoph Wick M.Sc.",
+      "<b>Projet original</b><br>Prof. Dr. Haye Hinrichsen et Christoph Wick M.Sc.")));
+  completeText.append(makeParagraphTags(localText(
+      "<b>Qt 6 fork and V2 development</b><br>Rodolphe Nesti — engine and interface modifications, recording diagnostics and tuning experiments.",
+      "<b>Version dérivée Qt 6 et développement V2</b><br>Rodolphe Nesti — modifications du moteur et de l’interface, diagnostics d’enregistrement et essais d’accord.")));
   completeText.append(makeParagraphTags(buildText));
-  completeText.append(makeParagraphTags(buildByText));
+  completeText.append(makeParagraphTags(localText(
+      "<b>Scientific background</b><br><a href=\"http://www.sbfisica.org.br/rbef/pdf/342301.pdf\">Original article on entropy-based piano tuning</a>",
+      "<b>Référence scientifique</b><br><a href=\"http://www.sbfisica.org.br/rbef/pdf/342301.pdf\">Article original sur l’accord du piano par l’entropie</a>")));
   completeText.append(makeParagraphTags(dependenciesText));
   completeText.append(makeParagraphTags(copyrightText));
   completeText.append(makeParagraphTags(licenseText));

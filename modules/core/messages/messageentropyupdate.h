@@ -46,7 +46,10 @@ public:
         bool preparing = false,
         bool failed = false,
         double rBreak = 0.0,
-        bool breakAvailable = false);
+        bool breakAvailable = false,
+        double objective = 0.0,
+        double selectionLambda = 0.0,
+        bool objectiveAvailable = false);
 
     double getHRecMoteur()    const { return mHRecMoteur; }
     double getHCourbeMoteur() const { return mHCourbeMoteur; }
@@ -57,6 +60,9 @@ public:
     bool hasFailed() const { return mFailed; }
     double getRBreak() const { return mRBreak; }
     bool hasBreakValue() const { return mBreakAvailable; }
+    double getObjective() const { return mObjective; }
+    double getSelectionLambda() const { return mSelectionLambda; }
+    bool hasObjective() const { return mObjectiveAvailable; }
 
     double getDeltaHMoteur()  const { return mHCourbeMoteur - mHRecMoteur; }
     double getDeltaHCommun()  const { return mHCourbeCommun - mHRecCommun; }
@@ -71,6 +77,9 @@ private:
     bool mFailed;
     double mRBreak;
     bool mBreakAvailable;
+    double mObjective;
+    double mSelectionLambda;
+    bool mObjectiveAvailable;
 };
 
 typedef std::shared_ptr<MessageEntropyUpdate> MessageEntropyUpdatePtr;
