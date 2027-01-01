@@ -17,6 +17,7 @@
         <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
         <entry value="window15"><string>Compare CD windows 1 to 15 cents</string><string lang="fr">Comparer les fenêtres CD ±1 à ±15 cents</string></entry>
         <entry value="window10post"><string>Compare windows 1 to 10 with post-processing</string><string lang="fr">Comparer ±1 à ±10 cents · Final et post-traitements</string></entry>
+        <entry value="window6post"><string>Compare windows 1 to 6 with post-processing</string><string lang="fr">Comparer ±1 à ±6 cents · Final et post-traitements</string></entry>
         <entry value="seedsOnly"><string>Show initial candidates only</string><string lang="fr">Candidats seuls · sans optimisation globale</string></entry>
         <entry value="reduced"><string>Reduced V2 comparison</string><string lang="fr">Comparaison réduite V2 (4 départs)</string></entry>
         <entry value="compact"><string>Compact comparison</string><string lang="fr">Comparaison compacte C2 et C5-LS</string></entry>

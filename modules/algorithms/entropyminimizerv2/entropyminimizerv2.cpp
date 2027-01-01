@@ -2590,11 +2590,12 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
     };
     const bool postCompare = mParameters && mParameters->hasStringParameter("searchMode")
         && mParameters->getStringParameter("searchMode") == "postcompare";
-    if (searchMode == "window10post")
+    if (searchMode == "window10post" || searchMode == "window6post")
     {
         // La fenêtre varie pour Final. Les deux post-traitements repartent
         // chacun d'une copie de ce même résultat avec leurs réglages habituels.
-        for (int w = 1; w <= 10; ++w)
+        const int maxWindow = searchMode == "window6post" ? 6 : 10;
+        for (int w = 1; w <= maxWindow; ++w)
         {
             windowCents = static_cast<double>(w);
             const std::string windowSuffix = std::string("_W") + (w < 10 ? "0" : "") + std::to_string(w);
@@ -2621,6 +2622,25 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
                         if (!run(final, method, seed.id + "_" + label + suffix, lambda, order, post))
                         { candidates = std::move(results); return false; }
                         results.push_back(std::move(post));
+                    }
+                    // A+ part du candidat initial. M2-PostA+ repart de sa sortie.
+                    CandidateResult aPlus;
+                    if (!run(seed, "A+", seed.id + "_A+" + suffix, lambda, order, aPlus))
+                    { candidates = std::move(results); return false; }
+                    results.push_back(aPlus);
+                    CandidateResult m2AfterA;
+                    if (!run(aPlus, "M2-PostA+", seed.id + "_M2_PostA+" + suffix, lambda, order, m2AfterA))
+                    { candidates = std::move(results); return false; }
+                    results.push_back(std::move(m2AfterA));
+                    if (seed.id == "C1" || seed.id == "C2" || seed.id == "C3")
+                    {
+                        for (const std::string method : {"VarC1", "VarC-12"})
+                        {
+                            CandidateResult variantResult;
+                            if (!run(seed, method, seed.id + "_" + method + suffix, lambda, order, variantResult))
+                            { candidates = std::move(results); return false; }
+                            results.push_back(std::move(variantResult));
+                        }
                     }
                 }
             }
@@ -2862,7 +2882,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         && (mParameters->getStringParameter("searchMode") == "window15"
             || mParameters->getStringParameter("searchMode") == "window20");
     const bool windowPostCompare = mParameters && mParameters->hasStringParameter("searchMode")
-        && mParameters->getStringParameter("searchMode") == "window10post";
+        && (mParameters->getStringParameter("searchMode") == "window10post"
+            || mParameters->getStringParameter("searchMode") == "window6post");
     const bool seedsOnly = mParameters && mParameters->hasStringParameter("searchMode")
         && mParameters->getStringParameter("searchMode") == "seedsOnly";
     const double selectionLambda = (windowCompare || seedsOnly) ? lambda
@@ -2905,7 +2926,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
             if (seedsOnly)
                 return QString("Candidats seuls · sans optimisation globale · λ=%1").arg(lambda, 0, 'g', 4);
             if (windowPostCompare)
-                return QString("Fenêtres CD ±1 à ±10 c · Final et post-traitements · échelles [%1] · tolérance ×%2")
+                return QString("Fenêtres CD ±1 à ±%1 c · Final, A+, VarC et post-traitements · échelles [%2] · tolérance ×%3")
+                    .arg(mParameters->getStringParameter("searchMode") == "window6post" ? 6 : 10)
                     .arg(scales, tolerance);
             if (windowCompare)
                 return QString("Comparaison des fenêtres CD · ±1 à ±%1 c · 4 départs · O1 · λ=%2 · échelles [%3] · tolérance ×%4")
@@ -3041,7 +3063,11 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
                     && (mParameters->getStringParameter("searchMode") == "compact"
                         || mParameters->getStringParameter("searchMode") == "reduced") ? 4.0 : 112.0;
                 const double lambdaCount = strongComparison ? 1.0 : allComparison ? 3.0 : 2.0;
-                const double total = windowPostCompare ? initialCandidates.size() * 10.0 * 2.0 * 3.0
+                const double windowMethods = 5.0 * initialCandidates.size() + 2.0 * std::count_if(
+                    initialCandidates.begin(), initialCandidates.end(), [](const auto& seed)
+                    { return seed.id == "C1" || seed.id == "C2" || seed.id == "C3"; });
+                const double postWindowCount = windowPostCompare && mParameters->getStringParameter("searchMode") == "window6post" ? 6.0 : 10.0;
+                const double total = windowPostCompare ? windowMethods * postWindowCount * 2.0
                     * (scaleMode == "compare134" ? 3.0 : 1.0) * lambdaCount
                     : windowCompare ? initialCandidates.size()
                     * (mParameters->getStringParameter("searchMode") == "window20" ? 20.0 : 15.0)
