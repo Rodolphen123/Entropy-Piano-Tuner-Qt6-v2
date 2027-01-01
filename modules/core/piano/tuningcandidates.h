@@ -4,9 +4,15 @@
 #include <string>
 #include <vector>
 
+inline bool isCustomTuningCandidate(const std::string& id)
+{
+    return id == "custom" || id.compare(0, 7, "custom_") == 0;
+}
+
 struct TuningCandidateSummary
 {
     std::string id;
+    std::string sourceCandidateId;
     std::vector<double> pitches;
     double hMoteur = 0.0;
     double hCommun = 0.0;
@@ -17,6 +23,7 @@ struct TuningCandidateSummary
     double upperCutoffHz = 0.0;
     std::vector<double> mollifierScales;
     bool commonEntropyAvailable = false;
+    bool objectiveAvailable = true;
     bool similarToAnother = false;
     std::string similarToId;
 };

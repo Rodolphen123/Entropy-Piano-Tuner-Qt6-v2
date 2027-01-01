@@ -349,6 +349,92 @@ namespace entropyminimizerv2
             return;
         }
 
+        // Évaluer peut être appelé avant tout calcul, ou après une modification
+        // de la fiche piano. Ces paramètres ne nécessitent pas de refaire les
+        // spectres préparés : ils interviennent uniquement dans R_Break.
+        ConstSingleAlgorithmParametersPtr curvatureParams;
+        for (const auto& params : mPiano->getAlgorithmParameters().getParameters())
+        {
+            if (params && params->getAlgorithmName() == "entropyminimizerv2")
+            {
+                curvatureParams = params;
+                break;
+            }
+        }
+        const int mainBreak = curvatureParams && curvatureParams->hasIntParameter("breakKeyIndex")
+            ? curvatureParams->getIntParameter("breakKeyIndex") : 0;
+        const std::string mode = curvatureParams && curvatureParams->hasStringParameter("extraCurvatureTransitions")
+            ? curvatureParams->getStringParameter("extraCurvatureTransitions") : "both";
+        const double alpha = curvatureParams && curvatureParams->hasDoubleParameter("breakAttenuation")
+            ? curvatureParams->getDoubleParameter("breakAttenuation") : 0.1;
+        const auto& keyboard = mPiano->getKeyboard();
+        const int keyCount = keyboard.getNumberOfKeys();
+        const auto validBoundary = [keyCount](int key) { return key > 0 && key < keyCount ? key : 0; };
+        const auto transitions = makeCurvatureTransitions(0, curvatureTransitionMode(mode),
+            validBoundary(keyboard.getFirstCurvatureBreak()),
+            validBoundary(keyboard.getTrebleCurvatureBreak()), alpha);
+        mParams.breakKeyIndex = mainBreak;
+        mParams.extraCurvatureBreak1 = transitions.first;
+        mParams.extraCurvatureBreak2 = transitions.second;
+        mParams.breakAttenuation = transitions.alpha;
+
+        // Après réouverture d'un .ept, aucun minimiseur n'a nécessairement
+        // préparé l'évaluateur. Relire aussi les paramètres spectraux du piano.
+        // Une modification de ces paramètres impose une nouvelle préparation.
+        auto spectral = mParams;
+        spectral.highFrequencyPeaksPolicy = 2;
+        if (curvatureParams && curvatureParams->hasStringParameter("highFrequencyPeaksPolicy"))
+        {
+            const auto& policy = curvatureParams->getStringParameter("highFrequencyPeaksPolicy");
+            if (policy == "legacy") spectral.highFrequencyPeaksPolicy = 0;
+            else if (policy == "off") spectral.highFrequencyPeaksPolicy = 1;
+            else if (policy == "t4") spectral.highFrequencyPeaksPolicy = 3;
+            else if (policy == "filtered") spectral.highFrequencyPeaksPolicy = 4;
+            else if (policy == "filtered_t4") spectral.highFrequencyPeaksPolicy = 5;
+            else if (policy == "progressive") spectral.highFrequencyPeaksPolicy = 6;
+            else if (policy == "progressive_t4") spectral.highFrequencyPeaksPolicy = 7;
+        }
+        else if (curvatureParams && curvatureParams->hasIntParameter("highFrequencyPeaksPolicy"))
+            spectral.highFrequencyPeaksPolicy = curvatureParams->getIntParameter("highFrequencyPeaksPolicy");
+        spectral.inharmonicityPolicy = 1;
+        if (curvatureParams && curvatureParams->hasStringParameter("inharmonicityPolicy"))
+            spectral.inharmonicityPolicy = curvatureParams->getStringParameter("inharmonicityPolicy") == "replace" ? 0 : 1;
+        else if (curvatureParams && curvatureParams->hasIntParameter("inharmonicityPolicy"))
+            spectral.inharmonicityPolicy = curvatureParams->getIntParameter("inharmonicityPolicy");
+        const auto number = [&](const char* id, double fallback)
+        { return curvatureParams && curvatureParams->hasDoubleParameter(id) ? curvatureParams->getDoubleParameter(id) : fallback; };
+        const auto string = [&](const char* id, const char* fallback) -> std::string
+        { return curvatureParams && curvatureParams->hasStringParameter(id) ? curvatureParams->getStringParameter(id) : fallback; };
+        spectral.t4Weight = number("t4Weight", 0.20);
+        spectral.bassLowPartialsEnabled = string("bassLowPartialsPolicy", "off") == "inject_n13";
+        spectral.bassLowPartialsWeight = number("bassLowPartialsWeight", 0.20);
+        spectral.bassLowPartialsExponent = number("bassLowPartialsExponent", 1.4);
+        spectral.bassLowPartialsRawRatioThreshold = number("bassLowPartialsRawRatioThreshold", 0.20);
+        spectral.bassPartialWeightProfile = string("bassPartialWeightProfile", "0.10,0.14,0.20,0.31,0.50,0.80,1.00,0.80,0.50,0.31,0.20,0.14,0.10,0.08,0.06,0.05,0.04,0.03,0.03,0.02");
+        spectral.bassPartialScope = string("bassPartialScope", "break");
+        spectral.mollifierScale = number("scale", 1.0);
+        spectral.maxBassWidth = number("maxBassWidth", 50.0);
+        spectral.upperCutoffHz = number("upperCutoffHz", 8000.0);
+        const bool changed = spectral.highFrequencyPeaksPolicy != mParams.highFrequencyPeaksPolicy
+            || spectral.inharmonicityPolicy != mParams.inharmonicityPolicy
+            || spectral.t4Weight != mParams.t4Weight
+            || spectral.bassLowPartialsEnabled != mParams.bassLowPartialsEnabled
+            || spectral.bassLowPartialsWeight != mParams.bassLowPartialsWeight
+            || spectral.bassLowPartialsExponent != mParams.bassLowPartialsExponent
+            || spectral.bassLowPartialsRawRatioThreshold != mParams.bassLowPartialsRawRatioThreshold
+            || spectral.bassPartialWeightProfile != mParams.bassPartialWeightProfile
+            || spectral.bassPartialScope != mParams.bassPartialScope
+            || spectral.mollifierScale != mParams.mollifierScale
+            || spectral.maxBassWidth != mParams.maxBassWidth
+            || spectral.upperCutoffHz != mParams.upperCutoffHz;
+        if (changed)
+        {
+            mParams = spectral;
+            mPrepared = false;
+            mAccumulatorsReady = false;
+            ++mPreparationGeneration;
+        }
+
         // --- Préparation (une fois, ou après changement de Piano/paramètres) ---
         if (!mPrepared)
         {
@@ -432,7 +518,6 @@ namespace entropyminimizerv2
         const double hCourbeMoteur = MathTools::computeEntropy(curveMoteur);
         const double hCourbeCommun = MathTools::computeEntropy(curveCommun);
         const double rBreak = computeBreakPenalty(*mPiano, mParams);
-        const int keyCount = mPiano->getKeyboard().getNumberOfKeys();
         const bool objectiveAvailable = mObjectiveInitialPitch.size() == static_cast<size_t>(keyCount);
         double objective = 0.0;
         if (objectiveAvailable)

@@ -159,11 +159,13 @@ void PianoFileIOXml::write(QIODevice *device, const Piano &piano) const {
     for (const auto& candidate : piano.getTuningCandidates()) {
       writer.writeStartElement("candidate");
       writer.writeAttribute("id", candidate.id);
+      writer.writeAttribute("sourceCandidateId", candidate.sourceCandidateId);
       writer.writeAttribute("hMoteur", preciseNumber(candidate.hMoteur));
       writer.writeAttribute("hCommun", preciseNumber(candidate.hCommun));
       writer.writeAttribute("commonAvailable", candidate.commonEntropyAvailable);
       writer.writeAttribute("rBreak", preciseNumber(candidate.rBreak));
       writer.writeAttribute("objective", preciseNumber(candidate.objective));
+      writer.writeAttribute("objectiveAvailable", candidate.objectiveAvailable);
       writer.writeAttribute("optimizationLambda", preciseNumber(candidate.optimizationLambda));
       writer.writeAttribute("selectionLambda", preciseNumber(candidate.selectionLambda));
       writer.writeAttribute("upperCutoffHz", preciseNumber(candidate.upperCutoffHz));
@@ -345,11 +347,13 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
             if (!reader.isStartElement() || reader.name() != "candidate") continue;
             TuningCandidateSummary candidate;
             candidate.id = reader.queryStringAttribute("id", std::string());
+            candidate.sourceCandidateId = reader.queryStringAttribute("sourceCandidateId", std::string());
             candidate.hMoteur = reader.queryRealAttribute("hMoteur", 0.0);
             candidate.hCommun = reader.queryRealAttribute("hCommun", 0.0);
             candidate.commonEntropyAvailable = reader.queryBoolAttribute("commonAvailable", false);
             candidate.rBreak = reader.queryRealAttribute("rBreak", 0.0);
             candidate.objective = reader.queryRealAttribute("objective", 0.0);
+            candidate.objectiveAvailable = reader.queryBoolAttribute("objectiveAvailable", true);
             candidate.optimizationLambda = reader.queryRealAttribute("optimizationLambda", 0.0);
             candidate.selectionLambda = reader.queryRealAttribute("selectionLambda", 0.0);
             candidate.upperCutoffHz = reader.queryRealAttribute("upperCutoffHz", 0.0);
@@ -361,7 +365,7 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
               else if (reader.name() == "scales") candidate.mollifierScales = reader.queryDoubleVectorText();
             }
             const auto finite = [](double x) { return std::isfinite(x); };
-            if (candidates.size() < 5 && !candidate.id.empty()
+            if (!candidate.id.empty()
                 && candidate.pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())
                 && std::all_of(candidate.pitches.begin(), candidate.pitches.end(), finite)
                 && std::all_of(candidate.mollifierScales.begin(), candidate.mollifierScales.end(), finite)

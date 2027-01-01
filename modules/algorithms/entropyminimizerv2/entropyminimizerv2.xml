@@ -16,13 +16,11 @@
         <description><string>Comparison tests independent methods at fixed lambda values. Standard uses the lambda schedule.</string><string lang="fr">La comparaison teste les méthodes séparément à 1e-5 et 2e-5, avec les échelles 4, 2, 1. M2 est évalué après CD et après A+ comme candidat distinct. Le journal conserve les résultats terminés. Le mode standard utilise la suite de lambda. La comparaison peut dépasser le plafond de durée.</string></description>
         <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
         <entry value="window15"><string>Compare CD windows 1 to 15 cents</string><string lang="fr">Comparer les fenêtres CD ±1 à ±15 cents</string></entry>
-        <entry value="window20"><string>Compare CD windows 1 to 20 cents</string><string lang="fr">Comparer les fenêtres CD ±1 à ±20 cents</string></entry>
+        <entry value="window10post"><string>Compare windows 1 to 10 with post-processing</string><string lang="fr">Comparer ±1 à ±10 cents · Final et post-traitements</string></entry>
         <entry value="seedsOnly"><string>Show initial candidates only</string><string lang="fr">Candidats seuls · sans optimisation globale</string></entry>
         <entry value="reduced"><string>Reduced V2 comparison</string><string lang="fr">Comparaison réduite V2 (4 départs)</string></entry>
         <entry value="compact"><string>Compact comparison</string><string lang="fr">Comparaison compacte C2 et C5-LS</string></entry>
         <entry value="postcompare"><string>Compare CD post-processing</string><string lang="fr">Comparer Final et post-traitements</string></entry>
-        <entry value="cutoffdiagnostic"><string>Upper cutoff diagnostic on existing curve</string><string lang="fr">Diagnostic de coupure sur la courbe existante</string></entry>
-        <entry value="bassdiagnostic"><string>Bass diagnostic on existing curve</string><string lang="fr">Diagnostic des graves sur la courbe existante</string></entry>
         <entry value="standard"><string>Standard search</string><string lang="fr">Recherche standard</string></entry>
     </param>
     <param id="comparisonLambda" type="list" default="production">

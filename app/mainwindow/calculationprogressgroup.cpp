@@ -55,29 +55,64 @@
 #include "displaysize.h"
 
 namespace {
+QString candidateLabel(const std::string& id)
+{
+    if (id == "custom") return QObject::tr("Courbe personnalisée 1");
+    if (isCustomTuningCandidate(id))
+        return QObject::tr("Courbe personnalisée %1").arg(QString::fromStdString(id.substr(7)));
+    return QString::fromStdString(id);
+}
+
 void archiveCandidates(Piano& piano, const std::vector<TuningCandidateSummary>& candidates,
                        const std::string& selected)
 {
     std::vector<TuningCandidateSummary> archive;
+    // Une liste de candidats seuls reste entièrement visible après réouverture.
+    // Pour les grandes comparaisons, conserver les cinq résultats habituels.
+    const size_t baseCount = static_cast<size_t>(std::count_if(candidates.begin(), candidates.end(),
+        [](const auto& c) { return !isCustomTuningCandidate(c.id); }));
+    const size_t baseLimit = baseCount <= 12 ? baseCount : 5;
+    if (isCustomTuningCandidate(selected))
+    {
+        for (const auto& candidate : piano.getTuningCandidates())
+            if (!isCustomTuningCandidate(candidate.id)) archive.push_back(candidate);
+    }
     for (const auto& candidate : candidates)
     {
+        if (archive.size() >= baseLimit) break;
+        if (isCustomTuningCandidate(candidate.id)) continue;
         if (candidate.similarToAnother) continue;
         if (candidate.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) continue;
+        if (std::any_of(archive.begin(), archive.end(), [&](const auto& c) { return c.id == candidate.id; })) continue;
         archive.push_back(candidate);
-        if (archive.size() == 5) break;
+        if (archive.size() == baseLimit) break;
     }
     const auto chosen = std::find_if(candidates.begin(), candidates.end(),
         [&](const auto& candidate) { return candidate.id == selected; });
-    if (chosen != candidates.end()
+    if (!isCustomTuningCandidate(selected) && chosen != candidates.end()
         && chosen->pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())
         && std::none_of(archive.begin(), archive.end(), [&](const auto& c) { return c.id == selected; }))
     {
-        if (archive.size() == 5) archive.pop_back();
+        if (archive.size() == baseLimit && !archive.empty()) archive.pop_back();
         auto entry = *chosen;
         entry.similarToAnother = false;
         entry.similarToId.clear();
         archive.push_back(std::move(entry));
     }
+    for (const auto& candidate : candidates)
+    {
+        if (!isCustomTuningCandidate(candidate.id)) continue;
+        // Garder aussi le candidat dont provient chaque retouche.
+        const auto source = std::find_if(candidates.begin(), candidates.end(),
+            [&](const auto& c) { return c.id == candidate.sourceCandidateId; });
+        if (source != candidates.end()
+            && std::none_of(archive.begin(), archive.end(), [&](const auto& c) { return c.id == source->id; }))
+            archive.push_back(*source);
+    }
+    for (const auto& candidate : candidates)
+        if (isCustomTuningCandidate(candidate.id)
+            && candidate.pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys()))
+            archive.push_back(candidate);
     piano.setTuningCandidates(archive, selected);
 }
 }
@@ -360,8 +395,58 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         if (!mCalculationInProgress
             && change->getOrigin() == MessageChangeTuningCurve::Origin::Manual)
         {
-            clearCandidates();
-            PianoManager::getSingletonPtr()->getPiano().clearTuningCandidates();
+            Piano& piano = PianoManager::getSingletonPtr()->getPiano();
+            const int key = change->getKeyNumber();
+            const double frequency = change->getFrequency();
+            if (mAppliedCandidateIndex >= 0 && mAppliedCandidateIndex < static_cast<int>(mCandidates.size())
+                && key >= 0 && key < piano.getKeyboard().getNumberOfKeys() && frequency > 0.0)
+            {
+                // Une courbe parcourue avec les flèches est un aperçu. Une retouche
+                // doit partir de cet aperçu, même sans clic sur « Choisir ».
+                const bool editingPreview = mCandidateIndex >= 0
+                    && mCandidateIndex < static_cast<int>(mCandidates.size())
+                    && mCandidateIndex != mAppliedCandidateIndex;
+                const int sourceIndex = editingPreview ? mCandidateIndex : mAppliedCandidateIndex;
+                if (editingPreview || !isCustomTuningCandidate(mCandidates[static_cast<size_t>(sourceIndex)].id))
+                {
+                    // L'original reste sélectionnable et sauvegardable.
+                    archiveCandidates(piano, mCandidates, mCandidates[static_cast<size_t>(mAppliedCandidateIndex)].id);
+                    TuningCandidateSummary custom = mCandidates[static_cast<size_t>(sourceIndex)];
+                    if (custom.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) return;
+                    custom.sourceCandidateId = custom.id;
+                    custom.id = "custom";
+                    for (int number = 2; std::any_of(mCandidates.begin(), mCandidates.end(),
+                        [&](const auto& c) { return c.id == custom.id; }); ++number)
+                        custom.id = "custom_" + std::to_string(number);
+                    custom.similarToAnother = false;
+                    custom.similarToId.clear();
+                    mCandidates.push_back(std::move(custom));
+                    mAppliedCandidateIndex = static_cast<int>(mCandidates.size()) - 1;
+                    if (editingPreview)
+                    {
+                        const auto& pitches = mCandidates.back().pitches;
+                        for (int k = 0; k < piano.getKeyboard().getNumberOfKeys(); ++k)
+                        {
+                            if (k == key) continue;
+                            MessageHandler::send<MessageChangeTuningCurve>(k,
+                                piano.getDefiningTempFrequency(k, pitches[static_cast<size_t>(k)], 440.0),
+                                MessageChangeTuningCurve::Origin::Algorithm);
+                        }
+                        MessageHandler::send<MessageEvaluateEntropy>();
+                    }
+                }
+                auto& custom = mCandidates[static_cast<size_t>(mAppliedCandidateIndex)];
+                if (custom.pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys()))
+                {
+                    const double et = piano.getDefiningTempFrequency(key, 0.0, 440.0);
+                    if (et > 0.0) custom.pitches[static_cast<size_t>(key)] = 1200.0 * std::log2(frequency / et);
+                    custom.objectiveAvailable = false;
+                    mCustomEvaluationPending = true;
+                    mCandidateIndex = mAppliedCandidateIndex;
+                    archiveCandidates(piano, mCandidates, custom.id);
+                    updateCandidateDisplay(false);
+                }
+            }
         }
     }
     else if (m->getType() == Message::MSG_ENTROPY_UPDATE)
@@ -383,6 +468,25 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             return;
         }
         mEvaluateButton->setEnabled(!mCalculationInProgress);
+        if (meu->hasBreakValue() && mAppliedCandidateIndex >= 0
+            && mAppliedCandidateIndex < static_cast<int>(mCandidates.size())
+            && isCustomTuningCandidate(mCandidates[static_cast<size_t>(mAppliedCandidateIndex)].id))
+        {
+            auto& custom = mCandidates[static_cast<size_t>(mAppliedCandidateIndex)];
+            custom.hMoteur = meu->getHCourbeMoteur();
+            custom.hCommun = meu->getHCourbeCommun();
+            custom.commonEntropyAvailable = meu->hasCommonValues();
+            custom.rBreak = meu->getRBreak();
+            custom.objectiveAvailable = meu->hasObjective();
+            if (custom.objectiveAvailable)
+            {
+                custom.objective = meu->getObjective();
+                custom.selectionLambda = meu->getSelectionLambda();
+            }
+            mCustomEvaluationPending = false;
+            archiveCandidates(PianoManager::getSingletonPtr()->getPiano(), mCandidates, custom.id);
+            updateCandidateDisplay(false);
+        }
         mEntropyMoteurLabel->setText(
             QString("H_rec = %1   H_courbe = %2   ΔH = %3")
             .arg(meu->getHRecMoteur(), 0, 'f', 6)
@@ -461,6 +565,7 @@ void CalculationProgressGroup::toggleSimilarCandidates()
 
 void CalculationProgressGroup::clearCandidates()
 {
+    mCustomEvaluationPending = false;
     mCandidates.clear();
     mCandidateIndex = -1;
     mAppliedCandidateIndex = -1;
@@ -493,14 +598,17 @@ void CalculationProgressGroup::updateCandidateDisplay(bool previewCurve)
         tr("Aperçu %1/%2 : %3   λ = %4   Échelles = %5   H moteur = %6   R_break = %7 cents²   %8 = %9")
             .arg(displayIndex + 1)
             .arg(static_cast<int>(visible.size()))
-            .arg(QString::fromStdString(candidate.id))
+            .arg(candidateLabel(candidate.id))
             .arg(candidate.optimizationLambda, 0, 'g', 4)
             .arg(scales.join(QStringLiteral(" → ")))
             .arg(candidate.hMoteur, 0, 'f', 6)
             .arg(candidate.rBreak, 0, 'f', 3)
             .arg(objectiveLabel)
-            .arg(candidate.objective, 0, 'f', 6));
+            .arg(candidate.objectiveAvailable ? QString::number(candidate.objective, 'f', 6) : QStringLiteral("—")));
     const bool applied = mCandidateIndex == mAppliedCandidateIndex;
+    if (isCustomTuningCandidate(candidate.id) && mCustomEvaluationPending)
+        mCandidateSummaryLabel->setText(tr("Aperçu %1/%2 : %3 · Évaluation…")
+            .arg(displayIndex + 1).arg(static_cast<int>(visible.size())).arg(candidateLabel(candidate.id)));
     mApplyCandidateButton->setText(applied ? tr("Courbe choisie") : tr("Choisir cette courbe"));
     mApplyCandidateButton->setEnabled(!applied);
     if (candidate.similarToAnother)
@@ -541,6 +649,7 @@ void CalculationProgressGroup::applyCurrentCandidate()
 {
     if (mCandidateIndex < 0 || mCandidateIndex >= static_cast<int>(mCandidates.size())) return;
     const auto& candidate = mCandidates[static_cast<size_t>(mCandidateIndex)];
+    mCustomEvaluationPending = false;
     Piano& piano = PianoManager::getSingletonPtr()->getPiano();
     if (candidate.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) return;
     for (int key = 0; key < piano.getKeyboard().getNumberOfKeys(); ++key)
@@ -554,7 +663,7 @@ void CalculationProgressGroup::applyCurrentCandidate()
     mAppliedCandidateIndex = mCandidateIndex;
     archiveCandidates(piano, mCandidates, candidate.id);
     updateCandidateDisplay(false);
-    mStatusLabel->setText(tr("Courbe %1 appliquée").arg(QString::fromStdString(candidate.id)));
+    mStatusLabel->setText(tr("Courbe %1 appliquée").arg(candidateLabel(candidate.id)));
     MessageHandler::send<MessageEvaluateEntropy>();
 }
 

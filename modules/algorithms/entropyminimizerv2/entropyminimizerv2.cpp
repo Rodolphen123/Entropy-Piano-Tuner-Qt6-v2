@@ -1083,9 +1083,10 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
     std::chrono::steady_clock::time_point deadline,
     double& entropy, double& curvature,
     const std::function<void()>& progressTick, bool coordinatesOnly,
-    int sweepOrder, int maxSweeps, double coordinateStep)
+    int sweepOrder, int maxSweeps, double coordinateStep, const std::vector<unsigned char>* fixed)
 {
     if (pitches.size() != static_cast<size_t>(mNumberOfKeys)) return false;
+    if (fixed && fixed->size() != pitches.size()) return false;
     rebuildAccumulatorFor(pitches, active);
     entropy = mEntropyAccumulator.entropy();
     curvature = computeCurvaturePenalty(pitches, active);
@@ -1105,8 +1106,11 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
     };
     auto fullAnchor = [&]()
     { return anchorWeight > 0.0 ? anchorWeight * computeBassAnchorPenalty(pitches, active) : 0.0; };
-    auto activeKey = [&active, &pitches](int k)
-    { return active.size() != pitches.size() || active[static_cast<size_t>(k)] != 0; };
+    auto activeKey = [&active, &pitches, fixed](int k)
+    {
+        const auto i = static_cast<size_t>(k);
+        return (!fixed || !(*fixed)[i]) && (active.size() != pitches.size() || active[i] != 0);
+    };
     auto inBounds = [this, &pitches](int k, double value)
     { return std::abs(value - mInitialPitch[static_cast<size_t>(k)]) <= getTolerance(k) + 1e-9; };
     auto curvatureAfterSingleMove = [&](int key, double value)
@@ -1233,8 +1237,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                     }
                     anchor = anchorAfterMove(key, bestPitch);
                     pitches[index] = bestPitch;
-                    mPitch[index] = bestPitch;
-                    updateTuningcurve(key);
+                    if (!fixed) { mPitch[index] = bestPitch; updateTuningcurve(key); }
                     entropy = bestEntropy;
                     curvature = bestCurvature;
                     changedAny = true;
@@ -1271,8 +1274,11 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             anchor = fullAnchor();
             for (int key : changedKeys)
             {
-                mPitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
-                updateTuningcurve(key);
+                if (!fixed)
+                {
+                    mPitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
+                    updateTuningcurve(key);
+                }
             }
             return true;
         }
@@ -1409,8 +1415,11 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                 for (int key : block)
                 {
                     if (pitches[static_cast<size_t>(key)] == saved[static_cast<size_t>(key)]) continue;
-                    mPitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
-                    updateTuningcurve(key);
+                    if (!fixed)
+                    {
+                        mPitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
+                        updateTuningcurve(key);
+                    }
                 }
                 changed = true;
             }
@@ -2022,6 +2031,18 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
         }
         placed[static_cast<size_t>(a4)] = 1;
 
+        // La construction par classes minimise le même type d'objectif que
+        // V2, sur les notes actives à cette étape.
+        constexpr double constructionLambda = 2e-5;
+        const double anchorWeight = bassAnchorWeight();
+        const int anchorEnd = bassAnchorEnd();
+        int breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
+        if (mParameters && mParameters->hasIntParameter("breakKeyIndex")
+            && mParameters->getIntParameter("breakKeyIndex") > 0)
+            breakKey = mParameters->getIntParameter("breakKeyIndex");
+        breakKey = std::clamp(breakKey, 1, mNumberOfKeys - 1);
+        const auto transitions = curvatureTransitions(breakKey);
+
         LogD("Candidate %s cumulative pitch-class construction started; fixed partition keys=%zu",
             family.c_str(), static_cast<size_t>(std::count(placed.begin(), placed.end(), 1)));
         for (const auto& pitchClass : pitchClasses)
@@ -2049,9 +2070,20 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
             stage.curvatureBefore = computeCurvaturePenalty(candidate.pitches, active);
             const auto stageStart = std::chrono::steady_clock::now();
 
-            // Optimize only the current pitch class. Previously placed classes
-            // and the BPS partition contribute to H but remain fixed; later
-            // classes do not contribute until their turn.
+            // Seule la classe courante bouge. Les notes encore absentes sont
+            // exclues de H, de R et du rappel.
+            auto localCurvature = [&](int key, double value)
+            {
+                double sum = 0.0;
+                auto at = [&](int k) { return k == key ? value : candidate.pitches[static_cast<size_t>(k)]; };
+                for (int center = std::max(1, key - 1); center <= std::min(mNumberOfKeys - 2, key + 1); ++center)
+                {
+                    if (!active[center - 1] || !active[center] || !active[center + 1]) continue;
+                    const double d = at(center + 1) - 2.0 * at(center) + at(center - 1);
+                    sum += transitions.weight(center) * d * d;
+                }
+                return sum;
+            };
             for (;;)
             {
                 if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
@@ -2062,13 +2094,18 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                     const size_t index = static_cast<size_t>(key);
                     const double oldPitch = candidate.pitches[index];
                     const double oldEntropy = mEntropyAccumulator.entropy();
+                    const double oldLocalR = localCurvature(key, oldPitch);
+                    const double oldAnchorDelta = key < anchorEnd ? oldPitch - mInitialPitch[index] : 0.0;
                     int oldShift = 0;
                     const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(
                         key, oldPitch, mRecordedPitches[index], oldShift);
                     mEntropyAccumulator.remove(oldSpectrum, oldShift);
 
                     double bestPitch = oldPitch;
-                    double bestEntropy = oldEntropy;
+                    // Les contributions des autres triplets et notes sont
+                    // constantes pendant cet essai de hauteur.
+                    double bestScore = oldEntropy + constructionLambda * oldLocalR
+                        + anchorWeight * oldAnchorDelta * oldAnchorDelta;
                     const double lower = mInitialPitch[index] - getTolerance(key);
                     const double upper = mInitialPitch[index] + getTolerance(key);
                     const long long first = static_cast<long long>(std::ceil(lower * 10.0 - 1e-8));
@@ -2081,11 +2118,14 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                         const auto& spectrum = mKeyShiftBank.spectrumForPitch(
                             key, value, mRecordedPitches[index], shift);
                         const double entropy = mEntropyAccumulator.evaluateAddition(spectrum, shift);
-                        if (entropy < bestEntropy - 1e-10
-                            || (std::abs(entropy - bestEntropy) <= 1e-12 && value < bestPitch))
+                        const double anchorDelta = key < anchorEnd ? value - mInitialPitch[index] : 0.0;
+                        const double score = entropy + constructionLambda * localCurvature(key, value)
+                            + anchorWeight * anchorDelta * anchorDelta;
+                        if (score < bestScore - 1e-10
+                            || (std::abs(score - bestScore) <= 1e-12 && value < bestPitch))
                         {
                             bestPitch = value;
-                            bestEntropy = entropy;
+                            bestScore = score;
                         }
                     }
 
@@ -2130,6 +2170,75 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
         return true;
     };
 
+    auto appendCumulativePitchClassCandidate = [&](const CandidateResult& partition, const std::string& family)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        CandidateResult candidate = partition;
+        candidate.id = family;
+        std::vector<unsigned char> fixed(static_cast<size_t>(mNumberOfKeys), 0);
+        for (int key : partition.constructionOrder)
+            if (key >= 0 && key < mNumberOfKeys) fixed[static_cast<size_t>(key)] = 1;
+        fixed[static_cast<size_t>(a4)] = 1;
+        std::vector<unsigned char> active = fixed;
+        // Cycle des quintes à partir de La. Les classes précédentes restent mobiles.
+        const std::pair<const char*, int> fifths[] = {
+            {"A", 0}, {"E", 7}, {"B", 2}, {"Fsharp", 9}, {"Csharp", 4}, {"Gsharp", 11},
+            {"Eb", 6}, {"Bb", 1}, {"F", 8}, {"C", 3}, {"G", 10}, {"D", 5}
+        };
+        const double radius = mParameters && mParameters->hasDoubleParameter("windowCents")
+            ? std::max(0.1, mParameters->getDoubleParameter("windowCents")) : 3.0;
+        const double scale = mParameters && mParameters->hasDoubleParameter("scale")
+            ? mParameters->getDoubleParameter("scale") : 1.0;
+        const int noGain = mParameters && mParameters->hasIntParameter("maxNoGainCycles")
+            ? std::max(1, mParameters->getIntParameter("maxNoGainCycles")) : 1;
+        const auto previousContext = mSweepTraceContext;
+        mSweepTraceContext = family;
+        for (const auto& pitchClass : fifths)
+        {
+            if (terminateThread() || std::chrono::steady_clock::now() >= deadline)
+            { mSweepTraceContext = previousContext; return false; }
+            std::vector<int> added;
+            for (int key = 0; key < mNumberOfKeys; ++key)
+            {
+                if (!active[static_cast<size_t>(key)] && ((key - a4 - pitchClass.second) % 12 + 12) % 12 == 0)
+                {
+                    active[static_cast<size_t>(key)] = 1;
+                    added.push_back(key);
+                }
+            }
+            if (added.empty()) continue;
+            CandidateResult::ConstructionStage stage;
+            stage.id = std::string("pc2-") + pitchClass.first;
+            MessageHandler::send<MessageCaluclationProgress>(
+                MessageCaluclationProgress::CALCULATION_STATUS_UPDATED, 0.0,
+                QString("Construction %1 · quinte %2 · %3 touches actives")
+                    .arg(QString::fromStdString(family)).arg(QString::fromLatin1(pitchClass.first))
+                    .arg(static_cast<int>(std::count(active.begin(), active.end(), 1))));
+            stage.activeKeyCount = static_cast<int>(std::count(active.begin(), active.end(), 1));
+            rebuildAccumulatorFor(candidate.pitches, active);
+            stage.entropyBefore = mEntropyAccumulator.entropy();
+            stage.curvatureBefore = computeCurvaturePenalty(candidate.pitches, active);
+            const auto stageStart = std::chrono::steady_clock::now();
+            double h = stage.entropyBefore, r = stage.curvatureBefore;
+            const bool ok = optimizePass(candidate.pitches, active, 2e-5, radius, scale, noGain,
+                deadline, h, r, {}, false, 1, 0, 0.1, &fixed);
+            if (!ok) { mSweepTraceContext = previousContext; return false; }
+            stage.entropyAfter = h;
+            stage.curvatureAfter = r;
+            stage.elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - stageStart).count();
+            stage.completed = true;
+            candidate.constructionStages.push_back(stage);
+            candidate.constructionOrder.insert(candidate.constructionOrder.end(), added.begin(), added.end());
+            LogD("Candidate %s cumulative fifths %s: active=%d H=%.8f -> %.8f R=%.3f -> %.3f",
+                family.c_str(), pitchClass.first, stage.activeKeyCount, stage.entropyBefore, h, stage.curvatureBefore, r);
+        }
+        mSweepTraceContext = previousContext;
+        candidate.constructionSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        candidates.push_back(std::move(candidate));
+        if (progressTick) progressTick();
+        return true;
+    };
+
     const bool compactSeeds = mParameters && mParameters->hasStringParameter("searchMode")
         && mParameters->getStringParameter("searchMode") == "compact";
     if (compactSeeds)
@@ -2137,7 +2246,7 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
     const std::string seedMode = mParameters && mParameters->hasStringParameter("searchMode")
         ? mParameters->getStringParameter("searchMode") : "";
     const bool reducedSeeds = seedMode == "reduced" || seedMode == "window15"
-        || seedMode == "window20" || seedMode == "seedsOnly";
+        || seedMode == "window20";
     if (!reducedSeeds && !appendFamilyCandidate(c1, "C1")) return false;
     if (!appendFamilyCandidate(c2, "C2")) return false;
     if (!reducedSeeds && !appendFamilyCandidate(c3, "C3")) return false;
@@ -2151,6 +2260,8 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
     };
     if (!appendPitchClassCandidate(c3, "C3pc", c3PitchClassOrder)) return false;
     if (!appendPitchClassCandidate(c2, "C2pc", c2PitchClassOrder)) return false;
+    if (!reducedSeeds && !appendCumulativePitchClassCandidate(c2, "C2pc2")) return false;
+    if (!reducedSeeds && !appendCumulativePitchClassCandidate(c3, "C3pc2")) return false;
     return true;
 }
 
@@ -2479,6 +2590,44 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
     };
     const bool postCompare = mParameters && mParameters->hasStringParameter("searchMode")
         && mParameters->getStringParameter("searchMode") == "postcompare";
+    if (searchMode == "window10post")
+    {
+        // La fenêtre varie pour Final. Les deux post-traitements repartent
+        // chacun d'une copie de ce même résultat avec leurs réglages habituels.
+        for (int w = 1; w <= 10; ++w)
+        {
+            windowCents = static_cast<double>(w);
+            const std::string windowSuffix = std::string("_W") + (w < 10 ? "0" : "") + std::to_string(w);
+            for (const auto& variant : scaleVariants)
+            {
+                activeScales = variant;
+                const std::string scaleSuffix = scaleMode != "compare134" ? ""
+                    : variant.size() == 1 ? "_S1" : variant.size() == 2 ? "_S3" : "_S4";
+                for (double lambda : lambdas)
+                for (int order : {1, 5})
+                for (const auto& seed : seeds)
+                {
+                    if (stopped()) { candidates = std::move(results); return false; }
+                    const std::string suffix = (lambda == 1e-5 ? "_L1" : lambda == 2e-5 ? "_L2" : "_L5")
+                        + std::string(order == 1 ? "_O1" : "_O5b") + scaleSuffix + windowSuffix;
+                    CandidateResult final;
+                    if (!run(seed, "Final", seed.id + "_Final" + suffix, lambda, order, final))
+                    { candidates = std::move(results); return false; }
+                    results.push_back(final);
+                    for (const std::string method : {"F2_W10_Post", "M2-PostCD"})
+                    {
+                        CandidateResult post;
+                        const std::string label = method == "M2-PostCD" ? "M2_Post" : method;
+                        if (!run(final, method, seed.id + "_" + label + suffix, lambda, order, post))
+                        { candidates = std::move(results); return false; }
+                        results.push_back(std::move(post));
+                    }
+                }
+            }
+        }
+        candidates = std::move(results);
+        return true;
+    }
     if (windowCompare)
     {
         const int maxWindow = searchMode == "window20" ? 20 : 15;
@@ -2712,6 +2861,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     const bool windowCompare = mParameters && mParameters->hasStringParameter("searchMode")
         && (mParameters->getStringParameter("searchMode") == "window15"
             || mParameters->getStringParameter("searchMode") == "window20");
+    const bool windowPostCompare = mParameters && mParameters->hasStringParameter("searchMode")
+        && mParameters->getStringParameter("searchMode") == "window10post";
     const bool seedsOnly = mParameters && mParameters->hasStringParameter("searchMode")
         && mParameters->getStringParameter("searchMode") == "seedsOnly";
     const double selectionLambda = (windowCompare || seedsOnly) ? lambda
@@ -2753,6 +2904,9 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
             const QString window = QString::number(windowCents, 'f', 1);
             if (seedsOnly)
                 return QString("Candidats seuls · sans optimisation globale · λ=%1").arg(lambda, 0, 'g', 4);
+            if (windowPostCompare)
+                return QString("Fenêtres CD ±1 à ±10 c · Final et post-traitements · échelles [%1] · tolérance ×%2")
+                    .arg(scales, tolerance);
             if (windowCompare)
                 return QString("Comparaison des fenêtres CD · ±1 à ±%1 c · 4 départs · O1 · λ=%2 · échelles [%3] · tolérance ×%4")
                     .arg(mParameters->getStringParameter("searchMode") == "window20" ? 20 : 15)
@@ -2887,7 +3041,9 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
                     && (mParameters->getStringParameter("searchMode") == "compact"
                         || mParameters->getStringParameter("searchMode") == "reduced") ? 4.0 : 112.0;
                 const double lambdaCount = strongComparison ? 1.0 : allComparison ? 3.0 : 2.0;
-                const double total = windowCompare ? initialCandidates.size()
+                const double total = windowPostCompare ? initialCandidates.size() * 10.0 * 2.0 * 3.0
+                    * (scaleMode == "compare134" ? 3.0 : 1.0) * lambdaCount
+                    : windowCompare ? initialCandidates.size()
                     * (mParameters->getStringParameter("searchMode") == "window20" ? 20.0 : 15.0)
                     * (scaleMode == "compare134" ? 3.0 : 1.0)
                     : (postCompare ? initialCandidates.size() * 2.0 * 3.0 : baseTotal)
@@ -3161,7 +3317,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     std::vector<TuningCandidateSummary> distinct;
     for (auto& candidate : candidateSummaries)
     {
-        const auto duplicate = std::find_if(distinct.begin(), distinct.end(),
+        const auto duplicate = seedsOnly ? distinct.end() : std::find_if(distinct.begin(), distinct.end(),
             [&](const TuningCandidateSummary& other)
         {
             if (candidate.pitches.size() != other.pitches.size() || candidate.pitches.empty())

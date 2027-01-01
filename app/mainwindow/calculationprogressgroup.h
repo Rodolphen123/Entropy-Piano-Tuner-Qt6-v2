@@ -104,6 +104,7 @@ private:
     std::vector<TuningCandidateSummary> mCandidates;
     int mCandidateIndex = -1;
     int mAppliedCandidateIndex = -1;
+    bool mCustomEvaluationPending = false;
 
     std::vector<int> visibleCandidateIndices() const;
     void clearCandidates();

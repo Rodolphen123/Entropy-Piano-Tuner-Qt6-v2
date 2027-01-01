@@ -1,0 +1,191 @@
+{
+  "input": "docs-v2\\gaveau v2.ept",
+  "referenceLog": "C:\\Users\\Rodolphe\\AppData\\Local\\tp3\\Entropy Piano Tuner\\entropyminimizerv2\\logs\\entropy-v2-e597c929-8c7b-4b9e-9878-06a0eb4a8479.json",
+  "mu": 2e-06,
+  "note": "Independent classes; H only within class plus bass anchor. No curvature triplets within a class. Python spectral preprocessing is approximate.",
+  "metrics": {
+    "C13": {
+      "H_full_python": 6.237008559138249,
+      "R_break": 515.2753455042773,
+      "max_abs_d2": 9.236485499372584,
+      "RMS_bass_vs_C13": 0.0
+    },
+    "Independent": {
+      "H_full_python": 6.117022133960054,
+      "R_break": 12829.185000000003,
+      "max_abs_d2": 67.80000000000001,
+      "RMS_bass_vs_C13": 12.366951446127697
+    },
+    "C3pc": {
+      "H_full_python": 6.108901926196408,
+      "R_break": 2700.8430000000003,
+      "max_abs_d2": 18.200000000000003,
+      "RMS_bass_vs_C13": 7.745044364229509
+    },
+    "C2pc": {
+      "H_full_python": 6.119140731860186,
+      "R_break": 1860.716,
+      "max_abs_d2": 18.700000000000003,
+      "RMS_bass_vs_C13": 7.082336237325365
+    }
+  },
+  "stages": [
+    {
+      "pitchClassFromA": 0,
+      "keys": [
+        0,
+        12,
+        24,
+        36,
+        48,
+        60,
+        72,
+        84
+      ],
+      "sweeps": 4
+    },
+    {
+      "pitchClassFromA": 1,
+      "keys": [
+        1,
+        13,
+        25,
+        37,
+        49,
+        61,
+        73
+      ],
+      "sweeps": 3
+    },
+    {
+      "pitchClassFromA": 2,
+      "keys": [
+        2,
+        14,
+        26,
+        38,
+        50,
+        62,
+        74
+      ],
+      "sweeps": 6
+    },
+    {
+      "pitchClassFromA": 3,
+      "keys": [
+        3,
+        15,
+        27,
+        39,
+        51,
+        63,
+        75
+      ],
+      "sweeps": 3
+    },
+    {
+      "pitchClassFromA": 4,
+      "keys": [
+        4,
+        16,
+        28,
+        40,
+        52,
+        64,
+        76
+      ],
+      "sweeps": 3
+    },
+    {
+      "pitchClassFromA": 5,
+      "keys": [
+        5,
+        17,
+        29,
+        41,
+        53,
+        65,
+        77
+      ],
+      "sweeps": 5
+    },
+    {
+      "pitchClassFromA": 6,
+      "keys": [
+        6,
+        18,
+        30,
+        42,
+        54,
+        66,
+        78
+      ],
+      "sweeps": 6
+    },
+    {
+      "pitchClassFromA": 7,
+      "keys": [
+        7,
+        19,
+        31,
+        43,
+        55,
+        67,
+        79
+      ],
+      "sweeps": 4
+    },
+    {
+      "pitchClassFromA": 8,
+      "keys": [
+        8,
+        20,
+        32,
+        44,
+        56,
+        68,
+        80
+      ],
+      "sweeps": 5
+    },
+    {
+      "pitchClassFromA": 9,
+      "keys": [
+        9,
+        21,
+        33,
+        45,
+        57,
+        69,
+        81
+      ],
+      "sweeps": 8
+    },
+    {
+      "pitchClassFromA": 10,
+      "keys": [
+        10,
+        22,
+        34,
+        46,
+        58,
+        70,
+        82
+      ],
+      "sweeps": 4
+    },
+    {
+      "pitchClassFromA": 11,
+      "keys": [
+        11,
+        23,
+        35,
+        47,
+        59,
+        71,
+        83
+      ],
+      "sweeps": 4
+    }
+  ]
+}

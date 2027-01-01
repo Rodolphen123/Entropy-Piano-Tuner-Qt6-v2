@@ -132,7 +132,7 @@ private:
         double& entropy, double& curvature,
         const std::function<void()>& progressTick = {},
         bool coordinatesOnly = false, int sweepOrder = 1, int maxSweeps = 0,
-        double coordinateStep = 0.1);
+        double coordinateStep = 0.1, const std::vector<unsigned char>* fixed = nullptr);
     bool runCandidateComparison(std::vector<CandidateResult>& candidates,
         const std::vector<const Key::SpectrumType*>& bankSources,
         double mollifierScale, double maxBassWidth, double windowCents,
