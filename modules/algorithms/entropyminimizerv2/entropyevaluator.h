@@ -64,7 +64,7 @@ public:
     // Paramètres de prétraitement (transmis depuis le XML de l'algorithme).
     struct Parameters
     {
-        int    highFrequencyPeaksPolicy = 2;   // 0=legacy, 1=off, 2=complement, 3=T4, 4=filtered, 5=filtered+T4
+        int    highFrequencyPeaksPolicy = 2;   // 0=legacy, 1=off, 2=complement, 3=T4, 4=filtered, 5=filtered+T4, 6=progressive, 7=progressive+T4
         double t4Weight                  = 0.20;
         bool   bassLowPartialsEnabled     = true;
         double bassLowPartialsWeight      = 0.20;

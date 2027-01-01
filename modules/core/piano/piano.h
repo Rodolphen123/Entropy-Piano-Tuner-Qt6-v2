@@ -29,6 +29,7 @@
 
 #include "prerequisites.h"
 #include "keyboard.h"
+#include "tuningcandidates.h"
 #include "pianodefines.h"
 #include "core/calculation/algorithmparameters.h"
 
@@ -92,6 +93,13 @@ public:
 
     void setKey (int i, const Key &key) { mKeyboard[i] = key; }
 
+    const std::vector<TuningCandidateSummary>& getTuningCandidates() const { return mTuningCandidates; }
+    const std::string& getSelectedTuningCandidate() const { return mSelectedTuningCandidate; }
+    void setTuningCandidates(const std::vector<TuningCandidateSummary>& candidates, const std::string& selected)
+    { mTuningCandidates = candidates; mSelectedTuningCandidate = selected; }
+    void selectTuningCandidate(const std::string& selected) { mSelectedTuningCandidate = selected; }
+    void clearTuningCandidates() { mTuningCandidates.clear(); mSelectedTuningCandidate.clear(); }
+
     // other:
 
     double getExpectedInharmonicity (double f) const;
@@ -124,6 +132,8 @@ private:
 
     /// the keyboard
     Keyboard mKeyboard;
+    std::vector<TuningCandidateSummary> mTuningCandidates;
+    std::string mSelectedTuningCandidate;
 
 
     /// current parameters of the algorithms

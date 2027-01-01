@@ -787,39 +787,21 @@ void MainWindow::onTutorial() {
   edit->setReadOnly(true);
   QString languageStr(QLocale().name());
   languageStr = languageStr.left(languageStr.indexOf("_"));
-  QFile manual(":/tutorial/tutorial_" + languageStr + ".html");
-
-  // function to read all text from the given file
-  auto readAllFromFile = [](QFile &f) {
-    QTextStream in(&f);
-    return in.readAll();
-  };
-
-  // load manual logic (use english if language not found)
-  QString text;
-  if (!manual.open(QFile::ReadOnly | QFile::Text)) {
+  QString manualPath = ":/tutorial/tutorial_" + languageStr + ".html";
+  if (!QFile::exists(manualPath)) {
     LogW("Manual not found for language %s. Using english as fallback.",
          languageStr.toStdString().c_str());
-
-    // use english as fallback
-    QFile enManual(":/tutorial/tutorial_en.html");
-    if (!enManual.open(QFile::ReadOnly | QFile::Text)) {
-      LogE(
-          "Engish manual not found. Maybe the location of the manual changed?");
-      text = "No manual found. Please use the online manual instead.";
-    } else {
-      text = readAllFromFile(enManual);
-    }
-  } else {
-    text = readAllFromFile(manual);
+    manualPath = ":/tutorial/tutorial_en.html";
   }
 
-  // replace media content
-  text.replace(QRegularExpression("SRC=\"([^\"]*)\""),
-               "SRC=\":/tutorial/\\1\"");
-  edit->setText(text);
-  edit->setTextInteractionFlags(Qt::LinksAccessibleByMouse |
-                                Qt::LinksAccessibleByKeyboard);
+  edit->setTextInteractionFlags(Qt::TextBrowserInteraction);
+  if (QFile::exists(manualPath)) {
+    // A source URL lets QTextBrowser resolve fragment links and relative resources.
+    edit->setSource(QUrl("qrc" + manualPath));
+  } else {
+    LogE("English manual not found.");
+    edit->setPlainText(tr("No manual found."));
+  }
 
   QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
   mainLayout->addWidget(buttons);

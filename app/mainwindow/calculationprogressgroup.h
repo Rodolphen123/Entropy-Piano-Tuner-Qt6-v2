@@ -28,6 +28,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QComboBox>
+#include <QCheckBox>
 #include <QMap>
 
 #include <vector>
@@ -80,6 +81,7 @@ private slots:
     void showPreviousCandidate();
     void showNextCandidate();
     void applyCurrentCandidate();
+    void toggleSimilarCandidates();
 
 private:
 
@@ -98,10 +100,12 @@ private:
     QPushButton* mNextCandidateButton;
     QPushButton* mApplyCandidateButton;
     QLabel* mCandidateSummaryLabel;
+    QCheckBox* mShowSimilarCandidates;
     std::vector<TuningCandidateSummary> mCandidates;
     int mCandidateIndex = -1;
     int mAppliedCandidateIndex = -1;
 
+    std::vector<int> visibleCandidateIndices() const;
     void clearCandidates();
     void updateCandidateDisplay(bool previewCurve);
 };

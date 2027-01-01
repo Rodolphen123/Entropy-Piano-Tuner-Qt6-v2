@@ -166,6 +166,7 @@ private:
     // renforces (touched) et le gain maximal (maxGain), pour la journalisation.
     void applyHighFrequencyComplement(Key& key, int& touched, double& maxGain);
     int filterHighFrequencyOutsidePartials(Key& key);
+    bool applyProgressiveHighFrequencyBlend(int keyIndex);
     bool applyT4Fundamental(int keyIndex, double totalBeforeComplement);
 
     Piano &mPiano;

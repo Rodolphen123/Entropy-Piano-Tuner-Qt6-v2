@@ -28,6 +28,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMap>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
@@ -270,7 +271,12 @@ void AlgorithmDialog::algorithmSelectionChanged(int index) {
     QFormLayout *paramsBoxLayout = new QFormLayout;
     paramsBox->setLayout(paramsBoxLayout);
     applyFormLayoutFormat(paramsBoxLayout);
+    QMap<QString, QLabel*> parameterLabels;
+    QMap<QString, QWidget*> parameterWidgets;
     for (const AlgorithmParameterDescription &param : info.getParameters()) {
+      if (param.hidden()) continue;
+      const bool pianoBreak = info.getId() == "entropyminimizerv2"
+          && param.getID() == "breakKeyIndex";
       QWidget *dataWidget = nullptr;
       QHBoxLayout *dataLayout = new QHBoxLayout;
 
@@ -342,7 +348,9 @@ void AlgorithmDialog::algorithmSelectionChanged(int index) {
         }
       } else if (param.getType() == AlgorithmParameterDescription::TYPE_INT) {
         int value = param.getIntDefaultValue();
-        if (description.hasIntParameter(param.getID())) {
+        if (pianoBreak) {
+          value = mPiano.getKeyboard().getNumberOfBassKeys();
+        } else if (description.hasIntParameter(param.getID())) {
           value = description.getIntParameter(param.getID());
         }
 
@@ -436,6 +444,7 @@ void AlgorithmDialog::algorithmSelectionChanged(int index) {
       }
 
       EptAssert(dataWidget, "A data widget has to exist.");
+      if (pianoBreak) dataWidget->setEnabled(false);
 
       // create label
       QLabel *label = new QLabel(QString::fromStdWString(param.getLabel()));
@@ -468,9 +477,62 @@ void AlgorithmDialog::algorithmSelectionChanged(int index) {
       }
 
       paramsBoxLayout->addRow(label, dataLayout);
+      if (pianoBreak) {
+        const auto addPianoTransition = [paramsBoxLayout](const QString& name,
+            const QString& help, int value) {
+          auto* label = new QLabel(name);
+          auto* field = new QSpinBox;
+          field->setRange(0, 127);
+          field->setSpecialValueText(tr("Non défini"));
+          field->setValue(value);
+          field->setEnabled(false);
+          field->setToolTip(help);
+          label->setToolTip(help);
+          paramsBoxLayout->addRow(label, field);
+        };
+        addPianoTransition(tr("Nombre de graves à corde filée simple"),
+            tr("Nombre de touches avant les doubles basses filées."),
+            mPiano.getKeyboard().getFirstCurvatureBreak());
+        addPianoTransition(tr("Touches avant le chevalet aigu"),
+            tr("Nombre de touches avant la première touche du chevalet aigu."),
+            mPiano.getKeyboard().getTrebleCurvatureBreak());
+      }
+      const QString parameterId = QString::fromStdString(param.getID());
+      parameterLabels.insert(parameterId, label);
+      parameterWidgets.insert(parameterId, dataWidget);
 
-      mAlgorithmWidgetConnectionList.append(
-          qMakePair(param.getID(), dataWidget));
+      if (!pianoBreak)
+        mAlgorithmWidgetConnectionList.append(qMakePair(param.getID(), dataWidget));
+    }
+    if (info.getId() == "entropyminimizerv2") {
+      const auto updateRows = [paramsBoxLayout, parameterLabels, parameterWidgets]() {
+        const auto value = [&parameterWidgets](const QString& id) {
+          auto* combo = qobject_cast<QComboBox*>(parameterWidgets.value(id));
+          return combo ? combo->currentData().toString() : QString();
+        };
+        const auto show = [paramsBoxLayout, &parameterLabels](const QString& id, bool visible) {
+          if (auto* label = parameterLabels.value(id))
+            paramsBoxLayout->setRowVisible(label, visible);
+        };
+        const bool standard = value("searchMode") == "standard";
+        show("lambdaSchedule", standard);
+        show("lambda", standard && value("lambdaSchedule").isEmpty());
+        const bool seedsOnly = value("searchMode") == "seedsOnly";
+        const bool windows = value("searchMode") == "window15" || value("searchMode") == "window20";
+        show("lambda", seedsOnly || windows || (standard && value("lambdaSchedule").isEmpty()));
+        show("comparisonLambda", !standard && !seedsOnly && !windows);
+        show("multiScale", !seedsOnly);
+        show("windowCents", !seedsOnly && !windows);
+        const QString peaks = value("highFrequencyPeaksPolicy");
+        show("t4Weight", peaks == "t4" || peaks == "filtered_t4" || peaks == "progressive_t4");
+      };
+      for (const QString& id : {QString("searchMode"), QString("lambdaSchedule"),
+                                QString("highFrequencyPeaksPolicy")}) {
+        if (auto* combo = qobject_cast<QComboBox*>(parameterWidgets.value(id)))
+          QObject::connect(combo, &QComboBox::currentIndexChanged, scrollContentWidget,
+                           [updateRows](int) { updateRows(); });
+      }
+      updateRows();
     }
   }
 

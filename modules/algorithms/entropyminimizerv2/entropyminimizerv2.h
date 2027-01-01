@@ -65,6 +65,16 @@ private:
     void minimizeEntropy ();
     void minimizeEntropyDeterministic();
 
+    struct SearchSweepTrace
+    {
+        std::string context;
+        double lambda, scale, radius, maxMove;
+        int key;
+        double from, to, h, r;
+    };
+    std::vector<SearchSweepTrace> mSweepTrace;
+    std::string mSweepTraceContext;
+
     struct CandidateResult
     {
         struct ConstructionStage

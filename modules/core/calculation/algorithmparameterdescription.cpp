@@ -38,6 +38,7 @@ AlgorithmParameterDescription::AlgorithmParameterDescription() :
     mDisplaySpinBox(true),
     mDisplaySlider(true),
     mDisplaySetDefaultButton(true),
+    mHidden(false),
     mReadOnly(false),
     mUpdateIntervalInMS(-1)
 {

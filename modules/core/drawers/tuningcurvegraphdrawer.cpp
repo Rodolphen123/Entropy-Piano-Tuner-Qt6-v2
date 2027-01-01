@@ -36,6 +36,8 @@
 #include "../messages/messagekeydatachanged.h"
 #include "../math/mathtools.h"
 #include "../piano/piano.h"
+#include "../calculation/calculationmanager.h"
+#include "../calculation/algorithminformation.h"
 #include "../core/system/log.h"
 
 
@@ -238,13 +240,31 @@ void TuningCurveGraphDrawer::drawGrid ()
             mGraphics->drawLine(i*dx, 0,i*dx, 1, gridcolor)->setItemRole(ROLE_GRID);
     }
 
-    // V2 (2.1): vertical line indicating the break key index (bass bridge).
-    if (mPiano) {
-        const int breakKeyIndex = mPiano->getKeyboard().getNumberOfBassKeys();
-        if (breakKeyIndex > 0 && breakKeyIndex < mNumberOfKeys) {
-            const double x = static_cast<double>(breakKeyIndex) / mNumberOfKeys;
-            mGraphics->drawLine(x, 0, x, 1, breakline)->setItemRole(ROLE_BREAK_LINE);
+    // Mark the boundaries used by the V2 curvature penalty.
+    if (mPiano && mNumberOfKeys > 0) {
+        int mainBreak = mPiano->getKeyboard().getNumberOfBassKeys();
+        int first = 0, second = 0;
+        const auto info = CalculationManager::getSingleton().getCurrentAlgorithmInformation();
+        if (info && info->getId() == "entropyminimizerv2") {
+            for (const auto& params : mPiano->getAlgorithmParameters().getParameters()) {
+                if (!params || params->getAlgorithmName() != info->getId()) continue;
+                const std::string mode = params->hasStringParameter("extraCurvatureTransitions")
+                    ? params->getStringParameter("extraCurvatureTransitions") : "off";
+                if (mode == "first" || mode == "both")
+                    first = mPiano->getKeyboard().getFirstCurvatureBreak();
+                if (mode == "second" || mode == "both")
+                    second = mPiano->getKeyboard().getTrebleCurvatureBreak();
+                break;
+            }
         }
+        const auto drawBreak = [this](int key, PenType pen) {
+            if (key <= 0 || key >= mNumberOfKeys) return;
+            const double x = static_cast<double>(key) / mNumberOfKeys;
+            mGraphics->drawLine(x, 0, x, 1, pen)->setItemRole(ROLE_BREAK_LINE);
+        };
+        drawBreak(mainBreak, breakline);
+        if (first != mainBreak) drawBreak(first, GraphicsViewAdapter::PEN_THIN_BLUE);
+        if (second != mainBreak && second != first) drawBreak(second, GraphicsViewAdapter::PEN_THIN_CYAN);
     }
 
     // Draw green background in tuning mode

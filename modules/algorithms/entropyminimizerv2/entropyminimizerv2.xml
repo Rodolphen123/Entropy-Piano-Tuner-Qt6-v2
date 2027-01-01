@@ -15,6 +15,9 @@
         <label><string>Search mode</string><string lang="fr">Mode de recherche</string></label>
         <description><string>Comparison tests independent methods at fixed lambda values. Standard uses the lambda schedule.</string><string lang="fr">La comparaison teste les méthodes séparément à 1e-5 et 2e-5, avec les échelles 4, 2, 1. M2 est évalué après CD et après A+ comme candidat distinct. Le journal conserve les résultats terminés. Le mode standard utilise la suite de lambda. La comparaison peut dépasser le plafond de durée.</string></description>
         <entry value="comparison"><string>Compare methods</string><string lang="fr">Comparer les méthodes</string></entry>
+        <entry value="window15"><string>Compare CD windows 1 to 15 cents</string><string lang="fr">Comparer les fenêtres CD ±1 à ±15 cents</string></entry>
+        <entry value="window20"><string>Compare CD windows 1 to 20 cents</string><string lang="fr">Comparer les fenêtres CD ±1 à ±20 cents</string></entry>
+        <entry value="seedsOnly"><string>Show initial candidates only</string><string lang="fr">Candidats seuls · sans optimisation globale</string></entry>
         <entry value="reduced"><string>Reduced V2 comparison</string><string lang="fr">Comparaison réduite V2 (4 départs)</string></entry>
         <entry value="compact"><string>Compact comparison</string><string lang="fr">Comparaison compacte C2 et C5-LS</string></entry>
         <entry value="postcompare"><string>Compare CD post-processing</string><string lang="fr">Comparer Final et post-traitements</string></entry>
@@ -22,12 +25,18 @@
         <entry value="bassdiagnostic"><string>Bass diagnostic on existing curve</string><string lang="fr">Diagnostic des graves sur la courbe existante</string></entry>
         <entry value="standard"><string>Standard search</string><string lang="fr">Recherche standard</string></entry>
     </param>
-    <param id="comparisonLambda" type="list" default="all">
+    <param id="comparisonLambda" type="list" default="production">
         <label><string>Comparison lambda</string><string lang="fr">Lambda de comparaison</string></label>
-        <description><string>Fixed lambda values for comparison modes.</string><string lang="fr">Valeurs testées séparément dans les modes de comparaison, y compris la comparaison réduite. Le choix fort teste uniquement 5e-5. Les résultats sont classés avec un lambda commun de 2e-5, ou 5e-5 pour le choix fort.</string></description>
+        <description><string>Fixed lambda values for comparison modes.</string><string lang="fr">Valeurs testées séparément dans les modes de comparaison des méthodes et des post-traitements. Le classement utilise un lambda commun de 2e-5, ou 5e-5 pour le choix fort.</string></description>
         <entry value="production"><string>1e-5 and 2e-5</string><string lang="fr">1e-5 et 2e-5</string></entry>
         <entry value="strong"><string>5e-5 only</string><string lang="fr">5e-5 seul</string></entry>
         <entry value="all"><string>1e-5, 2e-5, 5e-5</string></entry>
+    </param>
+    <param id="traceSearchSweeps" type="list" default="off">
+        <label><string>Coordinate sweep trace</string><string lang="fr">Journal des balayages CD</string></label>
+        <description><string>Log the largest accepted move after each coordinate sweep.</string><string lang="fr">Journalise la fenêtre et le plus grand déplacement accepté à chaque balayage des coordonnées. Produit beaucoup de lignes.</string></description>
+        <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
+        <entry value="on"><string>On</string><string lang="fr">Activé</string></entry>
     </param>
     <param id="lambda" type="double" default="2e-5" min="0.0" max="5e-4" slider="true" spinBox="true" precision="6">
         <label><string>Curvature regularization lambda</string><string lang="fr">Poids lambda (si la suite est vide)</string></label>
@@ -56,7 +65,7 @@
         <entry value="medium"><string>4, 2, 1</string><string lang="fr">×4 → ×2 → ×1</string></entry>
         <entry value="compare134"><string>Compare 1, 3 and 4</string><string lang="fr">Comparer ×1, ×3 et ×4</string></entry>
     </param>
-	<param id="scale" type="double" default="1.0" min="0.1" max="10.0" slider="true" spinBox="true" precision="2">
+	<param id="scale" hidden="true" type="double" default="1.0" min="0.1" max="10.0" slider="true" spinBox="true" precision="2">
 		<label>
 			<string>Mollifier scale</string>
 			<string lang="fr">Échelle du mollificateur</string>
@@ -70,7 +79,7 @@
 			<string lang="zh">软化器宽度的缩放因子。1.0 表示保持原有行为。</string>
 		</description>
 	</param>
-	<param id="maxBassWidth" type="double" default="50.0" min="1.0" max="500.0" slider="true" spinBox="true" precision="1">
+	<param id="maxBassWidth" hidden="true" type="double" default="50.0" min="1.0" max="500.0" slider="true" spinBox="true" precision="1">
 		<label>
 			<string>Max bass width (cents)</string>
 			<string lang="fr">Largeur maximale dans les basses (cents)</string>
@@ -92,29 +101,29 @@
         <label><string>Global pitch tolerance scale</string><string lang="fr">Échelle de tolérance totale</string></label>
         <description><string>Scales the total allowed deviation from the initial reference tuning curve. 1.0 is the current default; 2.0 doubles the per-key limits. This does not change the local search window.</string><string lang="fr">Multiplie les limites totales de déplacement autour de la courbe initiale de référence (±5 cents à A4, ±15 à A2/A6, ±30 à A0/A7 avant multiplication). 1,0 conserve la limite actuelle ; 2,0 la double. Ne change pas la fenêtre locale de recherche, réglée séparément par « Fenêtre de recherche locale ».</string></description>
     </param>
-    <param id="timeBudgetSeconds" type="double" default="2700.0" min="1.0" max="10800.0" slider="false" spinBox="true" precision="0">
+    <param id="timeBudgetSeconds" type="double" default="18000.0" min="1.0" max="18000.0" slider="false" spinBox="true" precision="0">
         <label><string>Search time budget (seconds)</string><string lang="fr">Durée maximale de recherche (secondes)</string></label>
-        <description><string>Maximum total time for candidate generation and deterministic optimization.</string><string lang="fr">Plafond de durée pour construire les candidats et les optimiser ; ce n'est pas une durée cible. 2700 secondes correspondent à 45 minutes. Si le plafond est atteint, le journal indique l'état d'arrêt et la meilleure courbe disponible est conservée.</string></description>
+        <description><string>Maximum total time for candidate generation and deterministic optimization.</string><string lang="fr">Plafond de durée pour construire les candidats et les optimiser ; ce n'est pas une durée cible. 18000 secondes correspondent à 5 heures. Si le plafond est atteint, le journal indique l'état d'arrêt et la meilleure courbe disponible est conservée.</string></description>
     </param>
-    <param id="maxNoGainCycles" type="int" default="1" min="1" max="100" slider="false" spinBox="true">
+    <param id="maxNoGainCycles" hidden="true" type="int" default="1" min="1" max="100" slider="false" spinBox="true">
         <label><string>Cycles without improvement</string><string lang="fr">Cycles sans amélioration avant arrêt</string></label>
         <description><string>Stop a VNS pass after this many complete cycles without a better objective value.</string><string lang="fr">Nombre de cycles complets sans baisse de J avant d'arrêter une passe. Un cycle comprend les déplacements de notes, les essais de groupes harmoniques et les translations de sections. Une amélioration remet ce compteur à zéro. 1 est le réglage rapide actuel ; augmenter la valeur peut explorer plus longtemps et ralentir fortement le calcul.</string></description>
     </param>
-	<param id="breakKeyIndex" type="int" default="0" min="0" max="127" slider="true" spinBox="true">
+	<param id="breakKeyIndex" type="int" default="0" min="0" max="127" slider="false" spinBox="true" readOnly="true" defaultButton="false">
 		<label>
-			<string>Break key index</string>
-			<string lang="fr">Index de la première touche à cordes nues</string>
+			<string>Keys on bass bridge</string>
+			<string lang="fr">Touches sur le chevalet de basses</string>
 			<string lang="de">Bruchstelle (Tastenindex)</string>
 			<string lang="zh">分段键索引</string>
 		</label>
 		<description>
 			<string>Index of the first plain (unwound) string. Keys [0 .. breakKeyIndex-1] are wound bass strings, keys [breakKeyIndex .. N-1] are plain strings. The robust ln(B) fit is done separately on each segment. 0 means: use the numberOfBassKeys from the piano info (default).</string>
-			<string lang="fr">Index zéro-based de la première touche à cordes nues. 0 utilise automatiquement le nombre de touches de basse défini pour le piano ; garder 0 sauf si cette information est erronée. Cet index sert à séparer l'extrapolation de B et à placer l'atténuation de R_break.</string>
+			<string lang="fr">Nombre de touches sur le chevalet de basses, repris de la fiche piano. Il correspond à l’index à partir de 0 de la première touche à cordes nues. Il sépare l’extrapolation de B et place l’atténuation de R_break.</string>
 			<string lang="de">Index der ersten unumwickelten Saite. Tasten [0 .. breakKeyIndex-1] sind umwickelte Basssaiten, Tasten [breakKeyIndex .. N-1] sind blanke Saiten. Der robuste ln(B)-Fit wird getrennt auf jedem Segment durchgeführt. 0 bedeutet: numberOfBassKeys aus den Piano-Infos verwenden (Standard).</string>
 			<string lang="zh">第一根裸弦的键索引。键 [0 .. breakKeyIndex-1] 为缠弦低音，键 [breakKeyIndex .. N-1] 为裸弦。ln(B) 的稳健拟合在每个分段上独立进行。0 表示使用钢琴信息中的 numberOfBassKeys（默认）。</string>
 		</description>
 	</param>
-    <param id="extraCurvatureTransitions" type="list" default="off">
+    <param id="extraCurvatureTransitions" type="list" default="both">
         <label><string>Additional curvature transitions</string><string lang="fr">Transitions supplémentaires de courbure</string></label>
         <description><string>Apply the Break weight to additional boundaries.</string><string lang="fr">Applique l’atténuation du Break aux deux termes de courbure qui chevauchent chaque transition choisie. Les indices commencent à 0.</string></description>
         <entry value="off"><string>Main Break only</string><string lang="fr">Break seul</string></entry>
@@ -122,20 +131,12 @@
         <entry value="second"><string>Break + second transition</string><string lang="fr">Break + transition 2</string></entry>
         <entry value="both"><string>All three transitions</string><string lang="fr">Les trois transitions</string></entry>
     </param>
-    <param id="extraCurvatureBreak1" type="int" default="12" min="1" max="127" slider="false" spinBox="true">
-        <label><string>First extra transition index</string><string lang="fr">Indice de la transition 1</string></label>
-        <description><string>First key after the transition, zero based.</string><string lang="fr">Indice, à partir de 0, de la première touche après la transition. Sur le Gaveau, 12 correspond au passage aux cordes doubles.</string></description>
-    </param>
-    <param id="extraCurvatureBreak2" type="int" default="56" min="1" max="127" slider="false" spinBox="true">
-        <label><string>Second extra transition index</string><string lang="fr">Indice de la transition 2</string></label>
-        <description><string>First key after the transition, zero based.</string><string lang="fr">Indice, à partir de 0, de la première touche après la transition. 56 est le point d’essai du Gaveau pour le changement de chevalet.</string></description>
-    </param>
     <param id="breakAttenuation" type="double" default="0.1" min="0.0" max="1.0" slider="true" spinBox="true" precision="2">
         <label><string>Break curvature weight</string><string lang="fr">Atténuation de courbure au Break</string></label>
         <description><string>Curvature weight for the two second-difference terms spanning the Break.</string><string lang="fr">Facteur appliqué aux deux termes de R_break qui traversent la rupture entre cordes filées et cordes nues. 0 les ignore, 1 ne les atténue pas ; 0,1 est le défaut. L'effet sur la recherche dépend aussi de lambda. R_break reste affiché même si lambda vaut 0.</string></description>
     </param>
 
-	<param id="inharmonicityPolicy" type="list" default="keep">
+	<param id="inharmonicityPolicy" hidden="true" type="list" default="keep">
 		<label>
 			<string>Inharmonicity policy</string>
 			<string lang="fr">Traitement de l'inharmonicité B</string>
@@ -190,29 +191,31 @@
         <entry value="break"><string>Up to the Break</string><string lang="fr">Jusqu’au Break</string></entry>
     </param>
 
-    <param id="bassLowPartialsPolicy" type="list" default="off">
+    <!-- hidden="true" hides a parameter in the dialog. Its value remains available to the engine.
+         Change to hidden="false" to expose experimental bass injection again. -->
+    <param id="bassLowPartialsPolicy" hidden="true" type="list" default="off">
         <label><string>Bass low partials</string><string lang="fr">Injection des partiels graves</string></label>
         <description><string>Experimental low-partial reinforcement.</string><string lang="fr">Injection expérimentale des partiels 1 à 3 sous le Break lorsque la fondamentale brute est faible.</string></description>
         <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>
         <entry value="inject_n13"><string>Reinforce partials 1–3</string><string lang="fr">Renforcer les partiels 1 à 3</string></entry>
     </param>
 
-    <param id="bassLowPartialsWeight" type="double" default="0.20" min="0.0" max="0.5" slider="false" spinBox="true" precision="2">
+    <param id="bassLowPartialsWeight" hidden="true" type="double" default="0.20" min="0.0" max="0.5" slider="false" spinBox="true" precision="2">
         <label><string>Bass fundamental weight</string><string lang="fr">Poids de la fondamentale grave</string></label>
         <description><string>Relative weight of the bass fundamental.</string><string lang="fr">Poids du premier partiel par rapport à l'énergie du spectre après SPLA, avant complément.</string></description>
     </param>
 
 
-    <param id="bassLowPartialsExponent" type="double" default="1.4" min="0.0" max="3.0" slider="false" spinBox="true" precision="2">
+    <param id="bassLowPartialsExponent" hidden="true" type="double" default="1.4" min="0.0" max="3.0" slider="false" spinBox="true" precision="2">
         <label><string>Bass partial decay</string><string lang="fr">Décroissance des partiels graves</string></label>
         <description><string>Controls the decrease of the reinforcement for higher partials.</string><string lang="fr">Une valeur plus élevée réduit davantage le poids des deuxième et troisième partiels.</string></description>
     </param>
 
-    <param id="bassLowPartialsRawRatioThreshold" type="double" default="0.20" min="0.0" max="1.0" slider="false" spinBox="true" precision="2">
+    <param id="bassLowPartialsRawRatioThreshold" hidden="true" type="double" default="0.20" min="0.0" max="1.0" slider="false" spinBox="true" precision="2">
         <label><string>Raw fundamental threshold</string><string lang="fr">Seuil brut de la fondamentale grave</string></label>
         <description><string>Reinforce below this raw energy fraction.</string><string lang="fr">Déclenche le renforcement si la bande ±40 bins autour de la fondamentale contient moins de cette fraction de l'énergie brute.</string></description>
     </param>
-	<param id="highFrequencyPeaksPolicy" type="list" default="t4">
+	<param id="highFrequencyPeaksPolicy" type="list" default="progressive">
 		<label>
 			<string>High-frequency peaks policy</string>
 			<string lang="fr">Traitement des pics de haute fréquence</string>
@@ -243,6 +246,14 @@
 			<string>Complement + filter + T4</string>
 			<string lang="fr">Compléter + filtrer + T4</string>
 		</entry>
+		<entry value="progressive">
+			<string>Progressive blend + full-band filter</string>
+			<string lang="fr">Mélange progressif + filtre étendu</string>
+		</entry>
+		<entry value="progressive_t4">
+			<string>Progressive blend + full-band filter + T4 (experimental)</string>
+			<string lang="fr">Mélange progressif + filtre étendu + T4 (expérimental)</string>
+		</entry>
 		<entry value="off">
 			<string>Off (do nothing)</string>
 			<string lang="fr">Désactivé</string>
@@ -265,7 +276,7 @@
         <description><string>8000 Hz is the default upper limit for H_motor. 0 selects the automatic cutoff (1.13 times the highest equal-tempered frequency).</string><string lang="fr">8000 Hz est la limite haute par défaut de H_moteur. 0 conserve la coupure automatique (1,13 fois la fréquence tempérée de la dernière touche). H_commun conserve sa bande de référence.</string></description>
     </param>
 
-    <param id="cutoffDiagnostic" type="list" default="off">
+    <param id="cutoffDiagnostic" hidden="true" type="list" default="off">
         <label><string>Upper cutoff diagnostic</string><string lang="fr">Diagnostic de la coupure haute</string></label>
         <description><string>Evaluate the selected fixed curve at several upper cutoffs and scan the last key. Results are saved in the run log.</string><string lang="fr">Évalue la courbe retenue à plusieurs coupures et balaie la dernière touche de ±10 cents. Les énergies par touche et les valeurs de H sont enregistrées dans le JSON. Aucun candidat supplémentaire n'est optimisé.</string></description>
         <entry value="off"><string>Off</string><string lang="fr">Désactivé</string></entry>

@@ -123,6 +123,7 @@ AlgorithmParameterDescription AlgorithmInformationParser::parseAlgorithmParamete
     reader.queryBoolAttributeRef("spinBox", parameter.displaySpinBox());
     reader.queryBoolAttributeRef("slider", parameter.displaySlider());
     reader.queryBoolAttributeRef("defaultButton", parameter.displaySetDefaultButton());
+    reader.queryBoolAttributeRef("hidden", parameter.hidden());
     reader.queryBoolAttributeRef("readOnly", parameter.readOnly());
     reader.queryIntAttributeRef("updateInterval", parameter.updateIntervalInMS());
 

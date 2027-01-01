@@ -17,6 +17,34 @@
  * Entropy Piano Tuner. If not, see http://www.gnu.org/licenses/.
  *****************************************************************************/
 
+namespace {
+void archiveCandidates(Piano& piano, const std::vector<TuningCandidateSummary>& candidates,
+                       const std::string& selected)
+{
+    std::vector<TuningCandidateSummary> archive;
+    for (const auto& candidate : candidates)
+    {
+        if (candidate.similarToAnother) continue;
+        if (candidate.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) continue;
+        archive.push_back(candidate);
+        if (archive.size() == 5) break;
+    }
+    const auto chosen = std::find_if(candidates.begin(), candidates.end(),
+        [&](const auto& candidate) { return candidate.id == selected; });
+    if (chosen != candidates.end()
+        && chosen->pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())
+        && std::none_of(archive.begin(), archive.end(), [&](const auto& c) { return c.id == selected; }))
+    {
+        if (archive.size() == 5) archive.pop_back();
+        auto entry = *chosen;
+        entry.similarToAnother = false;
+        entry.similarToId.clear();
+        archive.push_back(std::move(entry));
+    }
+    piano.setTuningCandidates(archive, selected);
+}
+}
+
 //=============================================================================
 //                      Calculation progress group
 //=============================================================================
@@ -42,6 +70,7 @@
 #include <QFontMetrics>
 
 #include <cmath>
+#include <algorithm>
 
 #include "core/calculation/calculationmanager.h"
 #include "core/calculation/algorithmfactorydescription.h"
@@ -124,11 +153,15 @@ CalculationProgressGroup::CalculationProgressGroup(Core *core, QWidget *parent)
     candidateLayout->addWidget(mNextCandidateButton);
     mApplyCandidateButton = new QPushButton(tr("Choisir cette courbe"), mCandidateControlsWidget);
     candidateLayout->addWidget(mApplyCandidateButton);
+    mShowSimilarCandidates = new QCheckBox(tr("Afficher les similaires"), mCandidateControlsWidget);
+    mShowSimilarCandidates->setToolTip(tr("Inclure les courbes écartées par le filtre de similarité."));
+    candidateLayout->addWidget(mShowSimilarCandidates);
     mainLayout->addWidget(mCandidateControlsWidget);
     mCandidateControlsWidget->hide();
     QObject::connect(mPreviousCandidateButton, SIGNAL(clicked()), this, SLOT(showPreviousCandidate()));
     QObject::connect(mNextCandidateButton, SIGNAL(clicked()), this, SLOT(showNextCandidate()));
     QObject::connect(mApplyCandidateButton, SIGNAL(clicked()), this, SLOT(applyCurrentCandidate()));
+    QObject::connect(mShowSimilarCandidates, SIGNAL(toggled(bool)), this, SLOT(toggleSimilarCandidates()));
 
     QHBoxLayout *progressLayout = new QHBoxLayout;
     mainLayout->addLayout(progressLayout);
@@ -290,7 +323,23 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
             break;
         }
     } else if (m->getType() == Message::MSG_PROJECT_FILE) {
+        const auto file = std::static_pointer_cast<MessageProjectFile>(m);
+        if (file->getFileMessageType() == MessageProjectFile::FILE_SAVED
+            || file->getFileMessageType() == MessageProjectFile::FILE_EDITED) return;
         clearCandidates();
+        if (file->getFileMessageType() == MessageProjectFile::FILE_OPENED)
+        {
+            const auto& piano = file->getPiano();
+            mCandidates = piano.getTuningCandidates();
+            for (size_t i = 0; i < mCandidates.size(); ++i)
+                if (mCandidates[i].id == piano.getSelectedTuningCandidate())
+                    mCandidateIndex = mAppliedCandidateIndex = static_cast<int>(i);
+            if (!mCandidates.empty())
+            {
+                if (mCandidateIndex < 0) mCandidateIndex = mAppliedCandidateIndex = 0;
+                updateCandidateDisplay(false);
+            }
+        }
         mEntropyMoteurLabel->setText(tr("—"));
         mEntropyCommunLabel->setText(tr("—"));
         mBreakPenaltyLabel->setText(tr("R_break = —"));
@@ -301,13 +350,18 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
         || m->getType() == Message::MSG_FINAL_KEY)
     {
         clearCandidates();
+        if (!mCalculationInProgress)
+            PianoManager::getSingletonPtr()->getPiano().clearTuningCandidates();
     }
     else if (m->getType() == Message::MSG_CHANGE_TUNING_CURVE)
     {
         auto change = std::static_pointer_cast<MessageChangeTuningCurve>(m);
         if (!mCalculationInProgress
             && change->getOrigin() == MessageChangeTuningCurve::Origin::Manual)
+        {
             clearCandidates();
+            PianoManager::getSingletonPtr()->getPiano().clearTuningCandidates();
+        }
     }
     else if (m->getType() == Message::MSG_ENTROPY_UPDATE)
     {
@@ -357,6 +411,8 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
     {
         auto results = std::static_pointer_cast<MessageTuningCandidates>(m);
         mCandidates = results->getCandidates();
+        archiveCandidates(PianoManager::getSingletonPtr()->getPiano(),
+            mCandidates, results->getSelectedCandidateId());
         mCandidateIndex = -1;
         mAppliedCandidateIndex = -1;
         for (size_t i = 0; i < mCandidates.size(); ++i)
@@ -384,6 +440,24 @@ void CalculationProgressGroup::handleMessage(MessagePtr m)
     }
 }
 
+std::vector<int> CalculationProgressGroup::visibleCandidateIndices() const
+{
+    std::vector<int> indices;
+    for (size_t i = 0; i < mCandidates.size(); ++i)
+        if (mShowSimilarCandidates->isChecked() || !mCandidates[i].similarToAnother)
+            indices.push_back(static_cast<int>(i));
+    return indices;
+}
+
+void CalculationProgressGroup::toggleSimilarCandidates()
+{
+    const auto visible = visibleCandidateIndices();
+    if (visible.empty()) return;
+    if (std::find(visible.begin(), visible.end(), mCandidateIndex) == visible.end())
+        mCandidateIndex = visible.front();
+    updateCandidateDisplay(mCandidateIndex != mAppliedCandidateIndex);
+}
+
 void CalculationProgressGroup::clearCandidates()
 {
     mCandidates.clear();
@@ -401,6 +475,13 @@ void CalculationProgressGroup::updateCandidateDisplay(bool previewCurve)
         return;
     }
     const auto& candidate = mCandidates[static_cast<size_t>(mCandidateIndex)];
+    const auto visible = visibleCandidateIndices();
+    const auto position = std::find(visible.begin(), visible.end(), mCandidateIndex);
+    const int displayIndex = static_cast<int>(position - visible.begin());
+    size_t similarCount = 0;
+    for (const auto& item : mCandidates) if (item.similarToAnother) ++similarCount;
+    mShowSimilarCandidates->setEnabled(similarCount > 0);
+    mShowSimilarCandidates->setText(tr("Afficher les similaires (%1)").arg(static_cast<int>(similarCount)));
     QStringList scales;
     for (double scale : candidate.mollifierScales)
         scales.append(QStringLiteral("×%1").arg(scale, 0, 'g', 4));
@@ -408,21 +489,24 @@ void CalculationProgressGroup::updateCandidateDisplay(bool previewCurve)
     if (candidate.selectionLambda != candidate.optimizationLambda)
         objectiveLabel = tr("J (λ=%1)").arg(candidate.selectionLambda, 0, 'g', 4);
     mCandidateSummaryLabel->setText(
-        tr("Aperçu %1/%2 : %3   λ = %4   Échelles = %5   H moteur = %6   R_break = %7 cents²   %8 = %9   Coupure = %10 Hz")
-            .arg(mCandidateIndex + 1)
-            .arg(static_cast<int>(mCandidates.size()))
+        tr("Aperçu %1/%2 : %3   λ = %4   Échelles = %5   H moteur = %6   R_break = %7 cents²   %8 = %9")
+            .arg(displayIndex + 1)
+            .arg(static_cast<int>(visible.size()))
             .arg(QString::fromStdString(candidate.id))
             .arg(candidate.optimizationLambda, 0, 'g', 4)
             .arg(scales.join(QStringLiteral(" → ")))
             .arg(candidate.hMoteur, 0, 'f', 6)
             .arg(candidate.rBreak, 0, 'f', 3)
             .arg(objectiveLabel)
-            .arg(candidate.objective, 0, 'f', 6)
-            .arg(candidate.upperCutoffHz, 0, 'f', 0));
+            .arg(candidate.objective, 0, 'f', 6));
     const bool applied = mCandidateIndex == mAppliedCandidateIndex;
     mApplyCandidateButton->setText(applied ? tr("Courbe choisie") : tr("Choisir cette courbe"));
     mApplyCandidateButton->setEnabled(!applied);
-    const bool multipleCandidates = mCandidates.size() > 1;
+    if (candidate.similarToAnother)
+        mCandidateSummaryLabel->setToolTip(tr("Similaire à %1").arg(QString::fromStdString(candidate.similarToId)));
+    else
+        mCandidateSummaryLabel->setToolTip(tr("Les notes vertes montrent la courbe sélectionnée."));
+    const bool multipleCandidates = visible.size() > 1;
     mPreviousCandidateButton->setEnabled(multipleCandidates);
     mNextCandidateButton->setEnabled(multipleCandidates);
     mCandidateControlsWidget->show();
@@ -434,16 +518,21 @@ void CalculationProgressGroup::updateCandidateDisplay(bool previewCurve)
 
 void CalculationProgressGroup::showPreviousCandidate()
 {
-    if (mCandidates.empty()) return;
-    mCandidateIndex = (mCandidateIndex + static_cast<int>(mCandidates.size()) - 1)
-        % static_cast<int>(mCandidates.size());
+    const auto visible = visibleCandidateIndices();
+    if (visible.empty()) return;
+    const auto pos = std::find(visible.begin(), visible.end(), mCandidateIndex);
+    const int index = pos == visible.end() ? 0 : static_cast<int>(pos - visible.begin());
+    mCandidateIndex = visible[(index + static_cast<int>(visible.size()) - 1) % visible.size()];
     updateCandidateDisplay(true);
 }
 
 void CalculationProgressGroup::showNextCandidate()
 {
-    if (mCandidates.empty()) return;
-    mCandidateIndex = (mCandidateIndex + 1) % static_cast<int>(mCandidates.size());
+    const auto visible = visibleCandidateIndices();
+    if (visible.empty()) return;
+    const auto pos = std::find(visible.begin(), visible.end(), mCandidateIndex);
+    const int index = pos == visible.end() ? -1 : static_cast<int>(pos - visible.begin());
+    mCandidateIndex = visible[(index + 1) % visible.size()];
     updateCandidateDisplay(true);
 }
 
@@ -462,6 +551,7 @@ void CalculationProgressGroup::applyCurrentCandidate()
                 key, frequency, MessageChangeTuningCurve::Origin::Algorithm);
     }
     mAppliedCandidateIndex = mCandidateIndex;
+    archiveCandidates(piano, mCandidates, candidate.id);
     updateCandidateDisplay(false);
     mStatusLabel->setText(tr("Courbe %1 appliquée").arg(QString::fromStdString(candidate.id)));
     MessageHandler::send<MessageEvaluateEntropy>();

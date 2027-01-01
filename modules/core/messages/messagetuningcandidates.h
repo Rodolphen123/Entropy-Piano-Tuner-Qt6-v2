@@ -13,25 +13,11 @@
 #define MESSAGETUNINGCANDIDATES_H
 
 #include "message.h"
+#include "core/piano/tuningcandidates.h"
 
 #include <string>
 #include <utility>
 #include <vector>
-
-struct TuningCandidateSummary
-{
-    std::string id;
-    std::vector<double> pitches;
-    double hMoteur = 0.0;
-    double hCommun = 0.0;
-    double rBreak = 0.0;
-    double objective = 0.0;
-    double optimizationLambda = 0.0;
-    double selectionLambda = 0.0;
-    double upperCutoffHz = 0.0;
-    std::vector<double> mollifierScales;
-    bool commonEntropyAvailable = false;
-};
 
 class MessageTuningCandidates : public Message
 {

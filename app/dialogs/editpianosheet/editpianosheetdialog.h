@@ -25,6 +25,7 @@
 #include "prerequisites.h"
 
 class Piano;
+class QSpinBox;
 
 namespace Ui {
 class EditPianoSheetDialog;
@@ -112,6 +113,8 @@ private slots:
 private:
     /// The Ui of the dialog.
     Ui::EditPianoSheetDialog *ui;
+    QSpinBox *mFirstBreak = nullptr;
+    QSpinBox *mTrebleBreak = nullptr;
 };
 
 #endif // EDITPIANOSHEETDIALOG_H

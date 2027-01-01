@@ -14,6 +14,17 @@ This version of the project has been significantly refactored to support **Qt 6.
 - **Modern Regex**: Migrated from `QRegExp` to `QRegularExpression`.
 - **Dependency Updates**: Compatible with **Qwt 6.2+**, **FFTW3**, and **libuv**.
 
+## V2 Improvement Goals
+
+The V2 entropy minimizer is being refined to produce balanced, smooth tuning curves across different pianos.
+
+- Improve bass and treble behavior using measured partials, inharmonicity and the transition at the bass break.
+- Compare initial curves and deterministic optimization methods using entropy, curvature and the combined objective.
+- Keep the best curves available for visual comparison and listening, including comparison with recorded tunings.
+- Validate settings on several pianos before choosing production defaults. Keep experimental options available for further tests.
+
+Specifications, test plans and French notes are in [docs-v2](docs-v2/).
+
 ## Building
 
 ### Prerequisites

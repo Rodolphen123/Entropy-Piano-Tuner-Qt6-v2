@@ -31,6 +31,7 @@
 #include <cstdint>   // V2 (1.8): FNV-1a, pour std::uint64_t / std::uint8_t
 #include <cmath>
 #include <algorithm>
+#include <utility>
 #include <sstream>
 #include <locale>
 
@@ -1036,6 +1037,69 @@ void AuditoryPreprocessing::captureRawFundamentalFractions(const std::vector<Spe
     }
 }
 
+// Experimental full-band partial mask and measured/synthetic blend.
+// A4 is the first anchor; A5 uses 20% and A7 100% synthetic peaks.
+bool AuditoryPreprocessing::applyProgressiveHighFrequencyBlend(int k)
+{
+    Key& key = mKeys[k];
+    auto& spectrum = key.getSpectrum();
+    const double f = key.getRecordedFrequency();
+    const double b = key.getMeasuredInharmonicity();
+    if (!(f > 0.0) || !(b > 0.0) || !std::isfinite(f) || !std::isfinite(b))
+        return false;
+    const int center = MathTools::roundToInteger(ftom(f));
+    const int upper = std::min(mT4UpperCutoff, static_cast<int>(spectrum.size()));
+    if (center < 0 || center >= upper || !(spectrum[center] > 0.0))
+        return false;
+
+    const double fundamental = spectrum[center];
+    const int semitones = k - mKeyNumberOfA4;
+    const double alpha = semitones <= 12
+        ? 0.20 * std::clamp(semitones / 12.0, 0.0, 1.0)
+        : 0.20 + 0.80 * std::clamp((semitones - 12) / 24.0, 0.0, 1.0);
+    std::vector<double> centers;
+    centers.push_back(ftom(f));
+    std::vector<std::pair<int, double>> partials;
+    for (int n = 2; n <= 6; ++n)
+    {
+        const double fn = getInharmonicPartial(n, f, b);
+        if (!std::isfinite(fn) || fn < 20.0 || fn > 10000.0) continue;
+        const double c = ftom(fn);
+        centers.push_back(c);
+        partials.emplace_back(n, c);
+    }
+
+    bool changed = false;
+    const int lower = std::max(0, static_cast<int>(std::ceil(ftom(5.0 * f / 6.0))));
+    for (int i = lower; i < upper; ++i)
+    {
+        bool near = false;
+        for (double c : centers)
+            if (std::abs(static_cast<double>(i) - c) <= 15.0) { near = true; break; }
+        if (!near && spectrum[i] != 0.0) { spectrum[i] = 0.0; changed = true; }
+    }
+
+    // Only the windows of partials 2..6 are blended. The fundamental is
+    // retained as measured here; optional T4 is applied separately afterwards.
+    if (alpha > 0.0)
+    {
+        for (const auto& partial : partials)
+        {
+            const int n = partial.first;
+            const int mid = MathTools::roundToInteger(partial.second);
+            for (int i = std::max(0, mid - 10); i < std::min(upper, mid + 11); ++i)
+            {
+                const double d = static_cast<double>(i - mid);
+                const double synthetic = fundamental * std::pow(4.0, -n) * std::exp(-0.1 * d * d);
+                const double value = (1.0 - alpha) * spectrum[i] + alpha * synthetic;
+                changed = changed || value != spectrum[i];
+                spectrum[i] = value;
+            }
+        }
+    }
+    return changed;
+}
+
 int AuditoryPreprocessing::filterHighFrequencyOutsidePartials(Key& key)
 {
     const double f = key.getRecordedFrequency();
@@ -1150,6 +1214,23 @@ void AuditoryPreprocessing::improveHighFrequencyPeaks(const std::vector<bool>* k
         mHighFrequencyPeaksPolicy);
 
     if (mHighFrequencyPeaksPolicy == 1) return;   // off
+    if (mHighFrequencyPeaksPolicy == 6 || mHighFrequencyPeaksPolicy == 7)
+    {
+        int blended = 0;
+        int injected = 0;
+        for (int k = mKeyNumberOfA4; k < mNumberOfKeys; ++k)
+        {
+            if (keysToProcess && (k >= static_cast<int>(keysToProcess->size()) || !(*keysToProcess)[k]))
+                continue;
+            double total = 0.0;
+            if (mHighFrequencyPeaksPolicy == 7)
+                for (double v : mKeys[k].getSpectrum()) if (v > 0.0 && std::isfinite(v)) total += v;
+            if (applyProgressiveHighFrequencyBlend(k)) ++blended;
+            if (mHighFrequencyPeaksPolicy == 7 && applyT4Fundamental(k, total)) ++injected;
+        }
+        LogI("Progressive HF blend: keys_changed=%d, T4_keys=%d", blended, injected);
+        return;
+    }
 
     const int start = mKeyNumberOfA4;
 
@@ -1381,10 +1462,10 @@ std::string AuditoryPreprocessing::computeSpectrumCalculateSignature(int k) cons
     mixInt(PREPROCESSING_VERSION);
     mixInt(mInharmonicityPolicy);
     mixInt(mHighFrequencyPeaksPolicy);
-    if (mHighFrequencyPeaksPolicy >= 3 && mHighFrequencyPeaksPolicy <= 5)
+    if (mHighFrequencyPeaksPolicy >= 3 && mHighFrequencyPeaksPolicy <= 7)
     {
         mixInt(mT4UpperCutoff);
-        if (mHighFrequencyPeaksPolicy == 3 || mHighFrequencyPeaksPolicy == 5)
+        if (mHighFrequencyPeaksPolicy == 3 || mHighFrequencyPeaksPolicy == 5 || mHighFrequencyPeaksPolicy == 7)
             mixDouble(mT4Weight);
     }
     mixInt(mBreakKeyIndex);

@@ -102,6 +102,9 @@ public:
     bool displaySetDefaultButton() const {return mDisplaySetDefaultButton;}
     bool &displaySetDefaultButton() {return mDisplaySetDefaultButton;}
 
+    bool hidden() const {return mHidden;}
+    bool &hidden() {return mHidden;}
+
     bool readOnly() const {return mReadOnly;}
     bool &readOnly() {return mReadOnly;}
 
@@ -135,6 +138,7 @@ private:
     bool   mDisplaySlider;
     bool   mDisplaySetDefaultButton;
 
+    bool   mHidden;
     bool   mReadOnly;
 
     int    mUpdateIntervalInMS;

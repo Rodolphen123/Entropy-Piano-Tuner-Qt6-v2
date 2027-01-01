@@ -164,7 +164,7 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
   const int bassKeys = mKeyboard.getNumberOfBassKeys();
   if (bassKeys > 0 && bassKeys < mKeyboard.getNumberOfKeys()) {
       mBassBridgeMarker = new QwtPlotMarker;
-      mBassBridgeMarker->setLinePen(QPen(Qt::darkMagenta, 1.5, Qt::DashLine));
+      mBassBridgeMarker->setLinePen(QPen(Qt::magenta, 1.5, Qt::DashLine));
       mBassBridgeMarker->setLineStyle(QwtPlotMarker::VLine);
       mBassBridgeMarker->setXValue(bassKeys + getKeyOffset());
       mBassBridgeMarker->setLabel(QwtText(tr("Bass break")));
@@ -172,6 +172,25 @@ PlotsDialog::PlotsDialog(const Piano &piano, QWidget *parent)
       mBassBridgeMarker->attach(plot);
       mBassBridgeMarker->setZ(-100);
   }
+
+  // Show the two additional curvature boundaries alongside the bass break.
+  const auto addTransitionMarker = [&](int key, int otherKey, const QColor &color,
+                                       const QString &label) {
+    if (key <= 0 || key >= mKeyboard.getNumberOfKeys() || key == bassKeys || key == otherKey)
+      return;
+    auto *transition = new QwtPlotMarker;
+    transition->setLinePen(QPen(color, 1.5, Qt::DashLine));
+    transition->setLineStyle(QwtPlotMarker::VLine);
+    transition->setXValue(key + getKeyOffset());
+    transition->setLabel(QwtText(label));
+    transition->setLabelAlignment(Qt::AlignRight | Qt::AlignTop);
+    transition->attach(plot);
+    transition->setZ(-100);
+  };
+  const int firstTransition = mKeyboard.getFirstCurvatureBreak();
+  const int trebleTransition = mKeyboard.getTrebleCurvatureBreak();
+  addTransitionMarker(firstTransition, -1, Qt::blue, tr("Single / double bass"));
+  addTransitionMarker(trebleTransition, firstTransition, Qt::cyan, tr("Treble bridge"));
 
   plotLayout->addWidget(plot);
 

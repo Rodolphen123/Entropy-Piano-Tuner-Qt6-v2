@@ -67,7 +67,8 @@ CORE_MESSAGE_SYSTEM_HEADERS = \
     messages/messagestroboscope.h \
     messages/messageevaluateentropy.h \
     messages/messageentropyupdate.h \
-    messages/messagetuningcandidates.h
+    messages/messagetuningcandidates.h \
+    piano/tuningcandidates.h
 
 
 CORE_MESSAGE_SYSTEM_SOURCES = \

@@ -77,6 +77,12 @@ public:
     int &getNumberOfBassKeys()      {return mNumberOfBassKeys;}
     void setNumberOfBassKeys(int keys) {mNumberOfBassKeys = keys;}
 
+    // Indices of the first key after each additional transition (0 = unknown).
+    int getFirstCurvatureBreak() const { return mFirstCurvatureBreak; }
+    int getTrebleCurvatureBreak() const { return mTrebleCurvatureBreak; }
+    void setFirstCurvatureBreak(int key) { mFirstCurvatureBreak = key; }
+    void setTrebleCurvatureBreak(int key) { mTrebleCurvatureBreak = key; }
+
 
     // compute note name and color
     std::string getNoteName (int keynumber) const;
@@ -86,6 +92,8 @@ private:
     Keys mKeys;             ///< Vector holding the keys
     int mKeyNumberOfA4;     ///< Index of the key A4 (440Hz)
     int mNumberOfBassKeys;  ///< Number of keys on bass bridge
+    int mFirstCurvatureBreak; ///< First transition from single to double wound strings
+    int mTrebleCurvatureBreak; ///< Treble bridge transition, 0 if unknown
 };
 
 #endif // KEYBOARD_H

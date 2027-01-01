@@ -13,23 +13,20 @@ li { margin-bottom: 5px; }
 <h1>Entropy Piano Tuner V2</h1>
 <p>Quick guide to recording a piano, calculating its tuning curve and tuning the instrument.</p>
 <p><a href="#new">What’s new</a> · <a href="#setup">Setup</a> · <a href="#record">Recording</a> · <a href="#calculate">Calculation</a> · <a href="#tune">Tuning</a></p>
-<a name="new"></a>
-<h2>What’s new in V2</h2>
+<h2><a name="new">What’s new in V2</a></h2>
 <ul>
 <li>The take checker highlights notes to review or record again.</li>
 <li>Forced key selection helps when automatic recognition is difficult.</li>
 <li>The V2 entropy minimizer can compare several curves and display their metrics.</li>
 <li>Experimental bass and treble processing settings are available for comparison.</li>
 </ul>
-<a name="setup"></a>
-<h2>1. Prepare the session</h2>
+<h2><a name="setup">1. Prepare the session</a></h2>
 <ol>
 <li>Connect a suitable microphone and check the audio input device and level in the options. Keep the microphone stable and reduce background noise.</li>
 <li>Choose <b>File → New</b> and enter the piano details and desired concert pitch.</li>
 <li>Headphones help prevent playback from reaching the microphone. A MIDI keyboard is optional.</li>
 </ol>
-<a name="record"></a>
-<h2>2. Record the notes</h2>
+<h2><a name="record">2. Record the notes</a></h2>
 <ol>
 <li>Open <b>Record</b> and play from left to right, one note at a time with a consistent attack.</li>
 <li>For notes with multiple strings, mute the other strings and record one string at a time. Hold the key until capture ends, then wait for processing.</li>
@@ -40,8 +37,7 @@ li { margin-bottom: 5px; }
 <p>Enable <b>Check take</b> to highlight flagged keys. Red indicates a priority for recording again and orange indicates a note to review. Hover over a key to see the reasons. A summary appears next to the button.</p>
 <p>The checker considers recording quality and consistency of inharmonicity with neighboring notes. Review the sound and record again when needed. Save the project as an <b>.ept</b> file.</p>
 <p>The <b>HighResB</b> diagnostic displays a spectral estimate of inharmonicity when enough usable peaks are available. It describes the selected note.</p>
-<a name="calculate"></a>
-<h2>3. Calculate and select a curve</h2>
+<h2><a name="calculate">3. Calculate and select a curve</a></h2>
 <ol>
 <li>Open <b>Calculate</b>, select the algorithm and choose the V2 entropy minimizer for V2 experiments.</li>
 <li>Review the search settings and start the calculation. Comparisons may require several passes.</li>
@@ -49,8 +45,7 @@ li { margin-bottom: 5px; }
 <li>Use <b>Evaluate</b> to measure the current curve. Adjust markers if needed and save the project again.</li>
 </ol>
 <p>Compare results with the same settings and listen to passages that seem unusual.</p>
-<a name="tune"></a>
-<h2>4. Tune the piano</h2>
+<h2><a name="tune">4. Tune the piano</a></h2>
 <p>Open <b>Tune</b>, play a note and adjust the string to center the analyzer indicator. Recognition is automatic, or you can force a selected key. For unisons, tune one reference string first and match the others by ear.</p>
 <h2>Precautions</h2>
 <p>Piano tuning requires training and practice. Excessive tension can damage the instrument. Consult a qualified piano technician if in doubt.</p>

@@ -24,12 +24,36 @@
 #include <QXmlStreamWriter>
 #include <chrono>
 #include <sstream>
+#include <iomanip>
+#include <cmath>
+#include <algorithm>
+#include <locale>
 
 #include "core/adapters/xmlfactory.h"
 #include "core/analyzers/fftanalyzer.h"
 #include "core/calculation/calculationmanager.h"
 #include "core/system/eptexception.h"
 #include "core/system/log.h"
+
+namespace {
+std::string preciseNumber(double value)
+{
+  std::ostringstream stream;
+  stream.imbue(std::locale::classic());
+  stream << std::setprecision(17) << value;
+  return stream.str();
+}
+
+std::string numberList(const std::vector<double>& values)
+{
+  std::ostringstream stream;
+  stream.imbue(std::locale::classic());
+  stream << std::setprecision(17);
+  for (size_t i = 0; i < values.size(); ++i)
+    stream << (i ? " " : "") << values[i];
+  return stream.str();
+}
+}
 
 const QString PianoFileIOXml::FILE_TYPE_NAME("entropyPianoTunerFile");
 const PianoFileIOXml::FileVersionType PianoFileIOXml::UNSET_FILE_VERSION(-1);
@@ -71,6 +95,8 @@ void PianoFileIOXml::write(QIODevice *device, const Piano &piano) const {
   writer.writeAttribute("numberOfKeys", keyboard.getNumberOfKeys());
   writer.writeAttribute("keyNumberOfA", keyboard.getKeyNumberOfA4());
   writer.writeAttribute("numberOfBassKeys", keyboard.getNumberOfBassKeys());
+  writer.writeAttribute("firstCurvatureBreak", keyboard.getFirstCurvatureBreak());
+  writer.writeAttribute("trebleCurvatureBreak", keyboard.getTrebleCurvatureBreak());
 
   for (size_t keyIndex = 0; keyIndex < keyboard.size(); ++keyIndex) {
     const Key &key = keyboard[keyIndex];
@@ -125,6 +151,32 @@ void PianoFileIOXml::write(QIODevice *device, const Piano &piano) const {
   }
 
   writer.writeEndElement(); // keyboard
+
+  // Keep the selected alternatives with the piano for later preview.
+  if (!piano.getTuningCandidates().empty()) {
+    writer.writeStartElement("tuningCandidates");
+    writer.writeAttribute("selected", piano.getSelectedTuningCandidate());
+    for (const auto& candidate : piano.getTuningCandidates()) {
+      writer.writeStartElement("candidate");
+      writer.writeAttribute("id", candidate.id);
+      writer.writeAttribute("hMoteur", preciseNumber(candidate.hMoteur));
+      writer.writeAttribute("hCommun", preciseNumber(candidate.hCommun));
+      writer.writeAttribute("commonAvailable", candidate.commonEntropyAvailable);
+      writer.writeAttribute("rBreak", preciseNumber(candidate.rBreak));
+      writer.writeAttribute("objective", preciseNumber(candidate.objective));
+      writer.writeAttribute("optimizationLambda", preciseNumber(candidate.optimizationLambda));
+      writer.writeAttribute("selectionLambda", preciseNumber(candidate.selectionLambda));
+      writer.writeAttribute("upperCutoffHz", preciseNumber(candidate.upperCutoffHz));
+      writer.writeStartElement("pitches");
+      writer.writeCharacters(numberList(candidate.pitches));
+      writer.writeEndElement();
+      writer.writeStartElement("scales");
+      writer.writeCharacters(numberList(candidate.mollifierScales));
+      writer.writeEndElement();
+      writer.writeEndElement();
+    }
+    writer.writeEndElement();
+  }
 
   // algorithm status
   // ----------------------------------------------------------------------------------------
@@ -213,6 +265,7 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
 
   // preparation
   mFileVersion = UNSET_FILE_VERSION;
+  piano.clearTuningCandidates();
 
   // create reader
   XmlReaderInterfacePtr readerPtr = XmlFactory::getDefaultReader();
@@ -283,6 +336,45 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
           } else {
             piano.setTuningTimeToCurrentTime();
           }
+        } else if (reader.name() == "tuningCandidates") {
+          const std::string selected = reader.queryStringAttribute("selected", std::string());
+          std::vector<TuningCandidateSummary> candidates;
+          while (!reader.atEnd()) {
+            reader.readNext();
+            if (reader.isEndElement() && reader.name() == "tuningCandidates") break;
+            if (!reader.isStartElement() || reader.name() != "candidate") continue;
+            TuningCandidateSummary candidate;
+            candidate.id = reader.queryStringAttribute("id", std::string());
+            candidate.hMoteur = reader.queryRealAttribute("hMoteur", 0.0);
+            candidate.hCommun = reader.queryRealAttribute("hCommun", 0.0);
+            candidate.commonEntropyAvailable = reader.queryBoolAttribute("commonAvailable", false);
+            candidate.rBreak = reader.queryRealAttribute("rBreak", 0.0);
+            candidate.objective = reader.queryRealAttribute("objective", 0.0);
+            candidate.optimizationLambda = reader.queryRealAttribute("optimizationLambda", 0.0);
+            candidate.selectionLambda = reader.queryRealAttribute("selectionLambda", 0.0);
+            candidate.upperCutoffHz = reader.queryRealAttribute("upperCutoffHz", 0.0);
+            while (!reader.atEnd()) {
+              reader.readNext();
+              if (reader.isEndElement() && reader.name() == "candidate") break;
+              if (!reader.isStartElement()) continue;
+              if (reader.name() == "pitches") candidate.pitches = reader.queryDoubleVectorText();
+              else if (reader.name() == "scales") candidate.mollifierScales = reader.queryDoubleVectorText();
+            }
+            const auto finite = [](double x) { return std::isfinite(x); };
+            if (candidates.size() < 5 && !candidate.id.empty()
+                && candidate.pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())
+                && std::all_of(candidate.pitches.begin(), candidate.pitches.end(), finite)
+                && std::all_of(candidate.mollifierScales.begin(), candidate.mollifierScales.end(), finite)
+                && finite(candidate.hMoteur) && finite(candidate.hCommun) && finite(candidate.rBreak)
+                && finite(candidate.objective) && finite(candidate.optimizationLambda)
+                && finite(candidate.selectionLambda) && finite(candidate.upperCutoffHz))
+              candidates.push_back(std::move(candidate));
+          }
+          if (!candidates.empty()) {
+            const bool found = std::any_of(candidates.begin(), candidates.end(),
+                [&](const auto& c) { return c.id == selected; });
+            piano.setTuningCandidates(candidates, found ? selected : candidates.front().id);
+          }
         } else if (reader.name() == "keyboard") {
           Keyboard &keyboard = piano.getKeyboard();
           // read keyboard data
@@ -294,6 +386,8 @@ void PianoFileIOXml::read(QIODevice *device, Piano &piano) {
               "numberOfBassKeys", keyboard.getNumberOfBassKeys());
           keyboard.changeKeyboardConfiguration(numberOfKeys, keyNumberOfA);
           keyboard.setNumberOfBassKeys(numberOfBassKeys);
+          keyboard.setFirstCurvatureBreak(reader.queryIntAttribute("firstCurvatureBreak", 12));
+          keyboard.setTrebleCurvatureBreak(reader.queryIntAttribute("trebleCurvatureBreak", 0));
 
           while (!reader.atEnd()) {
             reader.readNext();
