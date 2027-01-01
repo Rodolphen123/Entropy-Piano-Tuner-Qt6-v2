@@ -17,34 +17,6 @@
  * Entropy Piano Tuner. If not, see http://www.gnu.org/licenses/.
  *****************************************************************************/
 
-namespace {
-void archiveCandidates(Piano& piano, const std::vector<TuningCandidateSummary>& candidates,
-                       const std::string& selected)
-{
-    std::vector<TuningCandidateSummary> archive;
-    for (const auto& candidate : candidates)
-    {
-        if (candidate.similarToAnother) continue;
-        if (candidate.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) continue;
-        archive.push_back(candidate);
-        if (archive.size() == 5) break;
-    }
-    const auto chosen = std::find_if(candidates.begin(), candidates.end(),
-        [&](const auto& candidate) { return candidate.id == selected; });
-    if (chosen != candidates.end()
-        && chosen->pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())
-        && std::none_of(archive.begin(), archive.end(), [&](const auto& c) { return c.id == selected; }))
-    {
-        if (archive.size() == 5) archive.pop_back();
-        auto entry = *chosen;
-        entry.similarToAnother = false;
-        entry.similarToId.clear();
-        archive.push_back(std::move(entry));
-    }
-    piano.setTuningCandidates(archive, selected);
-}
-}
-
 //=============================================================================
 //                      Calculation progress group
 //=============================================================================
@@ -81,6 +53,35 @@ void archiveCandidates(Piano& piano, const std::vector<TuningCandidateSummary>& 
 #include "dialogs/algorithmdialog/algorithmdialog.h"
 #include "implementations/settingsforqt.h"
 #include "displaysize.h"
+
+namespace {
+void archiveCandidates(Piano& piano, const std::vector<TuningCandidateSummary>& candidates,
+                       const std::string& selected)
+{
+    std::vector<TuningCandidateSummary> archive;
+    for (const auto& candidate : candidates)
+    {
+        if (candidate.similarToAnother) continue;
+        if (candidate.pitches.size() != static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())) continue;
+        archive.push_back(candidate);
+        if (archive.size() == 5) break;
+    }
+    const auto chosen = std::find_if(candidates.begin(), candidates.end(),
+        [&](const auto& candidate) { return candidate.id == selected; });
+    if (chosen != candidates.end()
+        && chosen->pitches.size() == static_cast<size_t>(piano.getKeyboard().getNumberOfKeys())
+        && std::none_of(archive.begin(), archive.end(), [&](const auto& c) { return c.id == selected; }))
+    {
+        if (archive.size() == 5) archive.pop_back();
+        auto entry = *chosen;
+        entry.similarToAnother = false;
+        entry.similarToId.clear();
+        archive.push_back(std::move(entry));
+    }
+    piano.setTuningCandidates(archive, selected);
+}
+}
+
 
 //-----------------------------------------------------------------------------
 //                              Constructor
