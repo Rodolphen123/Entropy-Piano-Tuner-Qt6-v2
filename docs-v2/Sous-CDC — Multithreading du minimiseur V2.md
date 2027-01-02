@@ -1,6 +1,6 @@
 # Sous-CDC — Multithreading du minimiseur V2
 
-**Version 0.3 — Proposition après relecture Mistral.** Aucun changement moteur prévu avant validation. Les résultats des tests acoustiques en cours restent la référence.
+**Version 0.5 — Checklist de réentrance et validation de l’ordonnancement.** Aucun changement moteur prévu avant validation. Les résultats des tests acoustiques en cours restent la référence.
 
 ## 1. Objectif
 
@@ -10,7 +10,7 @@ Le gain dépend du nombre de cœurs, de la mémoire, des variantes et des étape
 
 ## 2. Unité de travail
 
-Une tâche optimise une copie privée d’un candidat avec une configuration immuable. Son identité comprend le candidat initial, λ, la fenêtre CD, l’ordre de balayage, la séquence multi-échelle et la méthode. Les options acoustiques et les transitions sont figées au démarrage.
+Une tâche optimise une copie privée d’un candidat avec une configuration immuable. Son identité comprend le candidat initial, λ, la fenêtre CD, l’ordre de balayage, la séquence multi-échelle et le groupe de méthodes exécutées. Les options acoustiques et les transitions sont figées au démarrage.
 
 - Les candidats, λ, fenêtres, ordres et séquences indépendants peuvent être distribués.
 - Les échelles d’une même séquence et les passes de continuation λ restent séquentielles. Des λ explicitement comparés à départ indépendant restent indépendants.
@@ -21,7 +21,13 @@ Une tâche optimise une copie privée d’un candidat avec une configuration imm
 
 Les coordonnées, déplacements collectifs et essais d’une même recherche restent séquentiels. Aucun parallélisme imbriqué dans la première version.
 
-Le nombre de tâches est calculé à partir du plan réellement sélectionné. Avec 9 candidats, 2 λ, 2 ordres, 3 séquences et 6 fenêtres, le plan contient 648 tâches groupées avant exclusions éventuelles. Les post-traitements internes ne multiplient pas ce nombre. Le mode ±1 à ±10 en contient 1 080 dans les mêmes conditions. Une recherche de construction préalable reste séquentielle.
+Une fenêtre W est le rayon de recherche locale CD en cents autour de la hauteur courante. Dans « Comparer ±1 à ±6 », les six valeurs comparées sont ±1, ±2, ±3, ±4, ±5 et ±6 cents. « Comparer ±1 à ±10 » ajoute ±7, ±8, ±9 et ±10. Ce sont des recherches indépendantes. Les ordres de balayage O1 et O5b sont un axe distinct. Les séquences multi-échelles ×1, ×3→×1 et ×4→×2→×1 constituent encore un autre axe, avec des étapes successives à l’intérieur de chaque séquence. Les fenêtres internes de F2 gardent leurs propres valeurs.
+
+Exemple pour ces deux modes de comparaison avec les neuf graines disponibles `C0`, `C1`, `C2`, `C3`, `C3pc`, `C2pc`, `C2pc2`, `C3pc2` et `C5-LS`. `C0` est la courbe initiale de référence. Avec 2 λ, 2 ordres, 3 séquences et 6 valeurs de W, le plan contient 9 × 2 × 2 × 3 × 6 = 648 tâches groupées. Avec 10 valeurs de W, il en contient 1 080. Ce sont des exemples de plans complets. Le nombre réel est calculé à l’exécution après les exclusions et la disponibilité des graines.
+
+Les post-traitements internes augmentent la durée d’une tâche, sans augmenter le nombre de tâches groupées. Une tâche peut produire plusieurs résultats affichables. La construction préalable des graines reste séquentielle.
+
+Pour une campagne sur plusieurs pianos, distinguer le nombre de résultats et de tâches par piano du total de campagne. Les pianos sont exécutés séparément dans cette première version.
 
 ## 3. État et isolation
 
@@ -37,6 +43,15 @@ Les spectres sources, hauteurs initiales, tolérances, valeurs de B et paramètr
 
 Les changements de banque par `std::swap` restent locaux au contexte. Aucun worker ne modifie `mPiano`, les paramètres UI ou la courbe affichée. Les lectures de données de configuration passent par l’instantané.
 
+### Checklist de réentrance avant ouverture à plusieurs workers
+
+- Suivre les appels de `optimizePass`, CD, A+, VarC et M2 jusqu’aux fonctions de spectre, de coût et de trace. Inventorier les variables `static` modifiables, membres `mutable`, pointeurs, singletons et données globales. Vérifier les accès indirects.
+- Contrôler `mScratchSparse`, les accumulateurs, les traces, `mPitch`, les échanges de banques et les buffers temporaires. Aucun état de recherche modifiable ne doit être partagé.
+- Construire complètement les tables partagées avant le lancement. Interdire leur remplissage différé non synchronisé. Garantir leur durée de vie jusqu’à la jonction des workers.
+- Vérifier les appels à `rand`, `srand`, `random_device` et aux générateurs. La méthode historique `minimizeEntropy` contient un générateur local, à distinguer du chemin déterministe. Si une méthode aléatoire entre dans le périmètre, définir une graine stable par tâche et vérifier sa concordance avec la référence.
+- Auditer `Log` et `tp3log`, les destinations de fichiers et `MessageHandler`. Vérifier les garanties de concurrence jusqu’au récepteur. Centraliser les messages des workers si ces garanties ne sont pas établies.
+- Vérifier les appels à `updateTuningcurve` et aux paramètres. Les workers produisent des données privées et des événements, sans modifier l’interface ou le piano partagé.
+
 ## 4. Ordonnancement
 
 Utiliser un groupe borné de workers et une file centrale de tâches. Réutiliser les workers entre tâches. Chaque worker prend la prochaine tâche disponible après avoir terminé la précédente. Commencer avec un seul worker pour valider l’extraction du contexte, puis tester 2, 4 et 5 workers selon la machine.
@@ -50,6 +65,10 @@ Le coordinateur s’exécute dans le thread de calcul existant, lancé par `Simp
 Attribuer un identifiant stable à chaque tâche avant lancement. Enregistrer les résultats dans des emplacements associés à cet identifiant. Le coordinateur publie et classe les résultats selon les règles existantes, indépendamment de l’ordre de fin des workers. Les doublons sont filtrés après collecte dans un ordre stable.
 
 Le coordinateur vérifie le nombre de tâches prêtes au lancement et démarre au plus autant de workers que de tâches. Au moins 5 tâches prêtes permettent d’occuper 5 workers au départ. Leur occupation permanente n’est pas garantie, notamment en fin de calcul ou pour un petit plan. Mesurer les temps d’attente et les tâches longues avant de changer la granularité.
+
+L’ordre d’exécution peut différer des identifiants. Tester éventuellement les tâches longues en premier à partir de durées mesurées, avec l’identifiant comme départage. Le classement et les graines restent liés aux identifiants initiaux. Tenir compte de l’effet sur les résultats disponibles en cas d’expiration.
+
+Pour limiter le faux partage, mesurer les écritures concurrentes sur les compteurs et emplacements de résultats. Tester un alignement des états privés si les mesures le justifient. Une taille de ligne de cache de 64 octets est une hypothèse courante à vérifier sur la cible. Éviter les conteneurs compactés dont plusieurs éléments partagent la même unité d’écriture.
 
 ## 5. Déterminisme et classement
 
@@ -69,6 +88,8 @@ Un résultat terminé reste disponible. Journaliser les tâches terminées, inte
 
 Une exception récupérable termine uniquement la tâche concernée. Les autres continuent. Les résultats valides déjà terminés restent consultables, avec un statut global incomplet et la liste des échecs. Un échec de préparation indispensable, une corruption d’état ou une impossibilité de poursuivre en sécurité provoque un arrêt global coordonné. L’annulation utilisateur et l’expiration restent globales.
 
+Chaque point d’entrée de worker intercepte toutes les exceptions. Un `std::bad_alloc` déclenche l’arrêt global coordonné, avec un diagnostic minimal évitant les allocations supplémentaires. Le coordinateur rejoint tous les threads démarrés avant de libérer leurs données, y compris si la création d’un worker échoue.
+
 Le plafond temporel peut changer l’ensemble des résultats terminés selon le nombre de workers. Ne pas promettre un classement identique sous un budget mural saturé. Pour les tests de déterminisme, utiliser des tâches terminées sans expiration ou un budget de travail fixe.
 
 Si le piano, ses données ou les paramètres changent pendant le calcul, annuler le calcul courant et demander l’arrêt des workers. L’instantané reste valide jusqu’à leur jonction. Identifier chaque calcul par une génération et ignorer ses messages tardifs. Aucun résultat de l’ancien état ne doit être appliqué au nouveau piano. Une nouvelle exécution utilise un nouvel instantané.
@@ -82,6 +103,8 @@ Afficher une progression globale fondée sur les tâches terminées et distingue
 Pour la courbe en cours de calcul, proposer un seul droit d’affichage, représenté par un sémaphore de capacité 1 ou un mécanisme équivalent. Au début d’une tâche, le worker tente de le prendre sans attendre. S’il l’obtient, il peut publier des instantanés de sa courbe à fréquence limitée. Sinon, il calcule normalement sans publier de courbe.
 
 Le propriétaire rend le droit à la fin de la tâche, y compris en cas d’annulation ou d’exception, au moyen d’un garde RAII. Une tâche suivante peut alors le prendre. Aucune attente d’affichage ne bloque les calculs. Le coordinateur transmet les instantanés au thread principal, seul autorisé à modifier les widgets. Chaque instantané porte l’identifiant du calcul et de la tâche pour écarter les messages périmés. Un changement de propriétaire peut changer la courbe visible, sans modifier la recherche ni son classement. En l’absence de propriétaire, conserver la dernière courbe affichée ou la vue initiale.
+
+Une variante à évaluer consiste à faire désigner par le coordinateur la tâche active de plus petit identifiant. Elle stabilise le choix pour un ensemble donné de tâches actives. Le suivi des tâches et le transfert des instantanés nécessitent toujours une synchronisation sûre. Le sémaphore non bloquant reste la proposition initiale.
 
 Les traces sont privées puis regroupées dans l’ordre des identifiants. Journaliser le nombre de workers, les temps de préparation, de calcul et de collecte, les durées par tâche, le nombre de tâches et le statut d’arrêt. Mesurer la mémoire maximale. Les journaux détaillés de balayage restent optionnels.
 
@@ -108,6 +131,7 @@ Si le budget est dépassé, réduire le nombre de workers et l’annoncer. Ne pa
 5. Tester annulation, expiration, exception, absence de mémoire disponible, ouverture d’un autre piano et retouche après calcul. Vérifier qu’aucun worker ne survit à la fin du calcul.
 6. Contrôler les accès concurrents avec ThreadSanitizer sur une plateforme compatible, par exemple Linux avec Clang. MSVC ne fournit pas TSan. ASan peut compléter les tests mémoire sous MSVC et ne détecte pas les courses. Tester aussi le binaire Windows/MSVC avec des stress tests d’annulation, de changement de piano et de retouche pendant le calcul.
 7. Mesurer temps mural, temps CPU et mémoire pour 1, 2, 4 workers puis davantage si utile. Comparer aussi un calcul court pour détecter le coût de lancement.
+8. Mélanger la file avec une graine fixe et injecter des délais de test aux points de synchronisation. Comparer les résultats par identifiant avec la référence sans expiration. Tester 1, 2, 4 et 5 workers, puis 12 uniquement en stress si la mémoire le permet. Cette répétition accroît la confiance dans l’indépendance à l’ordonnancement sans prouver l’absence de courses.
 
 ## 10. Livraison progressive
 
@@ -116,7 +140,7 @@ Si le budget est dépassé, réduire le nombre de workers et l’annoncer. Ne pa
 - Étape C — Étendre aux comparaisons complètes, mesurer et régler les limites mémoire.
 - Étape D — Après validation, proposer Automatique / Séquentiel / Nombre de workers dans les réglages avancés. Conserver un retour au séquentiel.
 
-Une petite campagne indépendante peut servir de premier test des étapes B et C. Si le plan T0/T1/T1p contient bien 24 tâches, vérifier ce nombre à partir de sa configuration et comparer séquentiel et parallèle sans expiration. Mesurer ensuite les grandes campagnes. Aucun objectif de 45 minutes n’est garanti avant mesure.
+Comparer séquentiel et parallèle sans expiration sur un petit plan de référence, puis mesurer les grandes campagnes. Aucun objectif de 45 minutes n’est garanti avant mesure.
 
 ## 11. Points à vérifier pendant les essais
 
@@ -124,3 +148,5 @@ Une petite campagne indépendante peut servir de premier test des étapes B et C
 - Vérifier le nombre de tâches prêtes et l’occupation réelle pour les modes courts et complets.
 - Fixer la marge mémoire automatique à partir des mesures sur les machines visées.
 - Valider la fréquence de publication des aperçus et le comportement en cas d’échec récupérable.
+
+L’élimination anticipée des recherches peu prometteuses reste hors périmètre. Elle modifierait la sélection et demanderait une validation acoustique séparée.

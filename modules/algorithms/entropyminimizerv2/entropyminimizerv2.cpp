@@ -132,7 +132,6 @@ struct TraditionalCandidateConfig
 EntropyMinimizer::EntropyMinimizer(const Piano &piano,
                                    const AlgorithmFactoryDescription &description) :
     Algorithm(piano, description),
-    mPitch(mNumberOfKeys),
     mInitialPitch(mNumberOfKeys),
     mRecalculateEntropy(false),
     mRecalculateKey(-1),
@@ -140,6 +139,7 @@ EntropyMinimizer::EntropyMinimizer(const Piano &piano,
     mRecalculateFrequency(0)
 
 {
+    mSearch.pitch.resize(static_cast<size_t>(mNumberOfKeys));
     // The UI can edit its parameters while the worker is running.
     // Keep an independent copy for this run and its log.
     mDisplayParameters = mParameters;
@@ -216,13 +216,13 @@ void EntropyMinimizer::algorithmWorkerFunction()
 
         if (diagnosticOnly)
         {
-            mPitch = std::move(existingPitch);
+            mSearch.pitch = std::move(existingPitch);
             std::vector<const Key::SpectrumType*> sources;
             for (int k = 0; k < mNumberOfKeys; ++k)
                 sources.push_back(&mKeys[k].getSpectrumCalculate());
             const double scale = mParameters->getDoubleParameter("scale");
             const double width = mParameters->getDoubleParameter("maxBassWidth");
-            if (!mKeyShiftBank.build(sources, mRecordedPitches, scale, width))
+            if (!mSearch.bank.build(sources, mRecordedPitches, scale, width))
             {
                 LogW("Cutoff diagnostic: could not build spectral bank");
                 return;
@@ -240,6 +240,7 @@ void EntropyMinimizer::algorithmWorkerFunction()
 
         LogI("Start entropy minimization");
         minimizeEntropyDeterministic();
+        mFrozenSearchInputs.reset();
 
         LogI("CalculationManager: Stop calculation");
     }
@@ -282,7 +283,7 @@ void EntropyMinimizer::handleMessage(MessagePtr m)
                 mRecalculateFrequency = f;
                 mRecalculateKey = keynumber;
 #if CONFIG_ENABLE_XMGRACE
-                writeSpectrum(keynumber,"modified",mPitch[keynumber]-getRecordedPitchET440(keynumber));
+                writeSpectrum(keynumber,"modified",mSearch.pitch[keynumber]-getRecordedPitchET440(keynumber));
 #endif // CONFIG_ENABLE_XMGRACE
 
             }
@@ -645,12 +646,12 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
         const double f = mKeys[k].getRecordedFrequency();
         mRecordedPitches[static_cast<size_t>(k)] = f > 0.0 ? getRecordedPitchET440(k) : 0.0;
     }
-    if (!mKeyShiftBank.build(bankSources, mRecordedPitches, mollifierScale, maxBassWidth))
+    if (!mSearch.bank.build(bankSources, mRecordedPitches, mollifierScale, maxBassWidth))
     {
         LogW("EntropyMinimizerV2: impossible de construire KeyShiftBank");
         return false;
     }
-    mEntropyAccumulator.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
+    mSearch.accumulator.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
     LogI("EntropyMinimizerV2: KeyShiftBank construit (%d touches, 10 phases)", mNumberOfKeys);
 
     showCalculationProgress(0);
@@ -667,7 +668,7 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
 ///////////////////////////////////////////////////////////////////////////////
 /// \brief Update the tuning curve for a given key number
 ///
-/// This function translates the actual mPitch value into the corresponding
+/// This function translates the actual mSearch.pitch value into the corresponding
 /// frequency, stores the value in the local piano copy mPiano and sends a
 /// message that the tuning curve has to be redrawn.
 /// \param keynumber : Number of the key to be updated
@@ -676,7 +677,7 @@ bool EntropyMinimizer::performAuditoryPreprocessing()
 void EntropyMinimizer::updateTuningcurve (int keynumber)
 {
     EptAssert (keynumber>=0 and keynumber<mNumberOfKeys,"Range of keynumber");
-    double f = mPiano.getDefiningTempFrequency(keynumber, mPitch[keynumber],440);
+    double f = mPiano.getDefiningTempFrequency(keynumber, mSearch.pitch[keynumber],440);
     updateTuningCurve(keynumber, f);
 }
 
@@ -684,7 +685,7 @@ void EntropyMinimizer::updateTuningcurve (int keynumber)
 ///////////////////////////////////////////////////////////////////////////////
 /// \brief Update the entire tuning curve
 ///
-/// This function translates the all mPitch values into the corresponding
+/// This function translates the all mSearch.pitch values into the corresponding
 /// frequencies, stores the values in the local piano copy mPiano and sends a
 /// sequence of messages that the tuning curve has to be redrawn.
 ///////////////////////////////////////////////////////////////////////////////
@@ -715,8 +716,8 @@ void EntropyMinimizer::updateTuningcurve(const std::vector<double>& pitches)
 
 void EntropyMinimizer:: clear()
 {
-    mEntropyAccumulator.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
-    mPitch.assign(mNumberOfKeys,0);
+    mSearch.accumulator.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
+    mSearch.pitch.assign(mNumberOfKeys,0);
     mInitialPitch.assign(mNumberOfKeys,0);
 }
 
@@ -749,9 +750,9 @@ void EntropyMinimizer::addToAccumulator(int keynumber, double pitch, double inte
 {
     EptAssert(keynumber >= 0 && keynumber < mNumberOfKeys, "Range of parameter key");
     int q = 0;
-    const auto& sparse = mKeyShiftBank.spectrumForPitch(keynumber, pitch,
+    const auto& sparse = mSearch.bank.spectrumForPitch(keynumber, pitch,
         mRecordedPitches[static_cast<size_t>(keynumber)], q);
-    mEntropyAccumulator.add(sparse, q, intensity);
+    mSearch.accumulator.add(sparse, q, intensity);
 }
 
 
@@ -764,9 +765,9 @@ void EntropyMinimizer::modifySpectralComponent (int keynumber,
 {
     EptAssert(keynumber>=0 and keynumber<mNumberOfKeys,"Range of parameter key");
 
-    addToAccumulator(keynumber, mPitch[keynumber], -1.0);
+    addToAccumulator(keynumber, mSearch.pitch[keynumber], -1.0);
     addToAccumulator(keynumber, pitch, 1.0);
-    mPitch[keynumber] = pitch;
+    mSearch.pitch[keynumber] = pitch;
 }
 
 
@@ -776,7 +777,7 @@ void EntropyMinimizer::modifySpectralComponent (int keynumber,
 
 void EntropyMinimizer::setAllSpectralComponents ()
 {
-    (void)mEntropyAccumulator.rebuild(mKeyShiftBank, mPitch, mRecordedPitches);
+    (void)mSearch.accumulator.rebuild(mSearch.bank, mSearch.pitch, mRecordedPitches);
 }
 
 //-----------------------------------------------------------------------------
@@ -788,7 +789,7 @@ void EntropyMinimizer::setAllSpectralComponentsCommun()
     mAccumulatorCommun.assign(NumberOfBins, 0);
     for (int k = 0; k < mNumberOfKeys; ++k)
     {
-        const double delta = mPitch[k] - getRecordedPitchET440(k);
+        const double delta = mSearch.pitch[k] - getRecordedPitchET440(k);
         int q = static_cast<int>(std::floor(delta));
         double phi = delta - q;
         if (phi >= 1.0 - 1e-12) { ++q; phi = 0.0; }
@@ -890,7 +891,7 @@ void EntropyMinimizer::ComputeInitialTuningCurve (bool updateDisplay)
     {
         if (updateDisplay) msleep(20);
         mInitialPitch[k] = value;
-        mPitch[k] = std::round(value * 10.0) / 10.0;
+        mSearch.pitch[k] = std::round(value * 10.0) / 10.0;
         if (updateDisplay) updateTuningcurve(k);
         progress += 1.0 / mNumberOfKeys;
         showCalculationProgress(progress);
@@ -932,9 +933,9 @@ void EntropyMinimizer::ComputeInitialTuningCurve (bool updateDisplay)
         {
             const double Bk = mKeys[k].getMeasuredInharmonicity();
             LogI("DIAG ComputeInitial: key=%d B=%.6e cents2=%.3f cents4=%.3f "
-                "mInitialPitch=%.3f mPitch=%.1f tolerance=%.3f",
+                "mInitialPitch=%.3f mSearch.pitch=%.1f tolerance=%.3f",
                 k, Bk, cents(k, 2), cents(k, 4),
-                mInitialPitch[k], mPitch[k], getTolerance(k));
+                mInitialPitch[k], mSearch.pitch[k], getTolerance(k));
         }
     #endif
     // ==============================================================
@@ -956,6 +957,9 @@ void EntropyMinimizer::ComputeInitialTuningCurve (bool updateDisplay)
 
 double EntropyMinimizer::getTolerance (int keynumber)
 {
+    if (mFrozenSearchInputs && keynumber >= 0
+        && static_cast<size_t>(keynumber) < mFrozenSearchInputs->tolerances.size())
+        return mFrozenSearchInputs->tolerances[static_cast<size_t>(keynumber)];
     const double toleranceA0 = 30;
     const double toleranceA2 = 15;
     const double toleranceA4 = 5;
@@ -980,8 +984,51 @@ double EntropyMinimizer::getTolerance (int keynumber)
 
 }
 
+void EntropyMinimizer::freezeSearchInputs()
+{
+    // Read the piano and the run's parameter copy once, before optimization.
+    mFrozenSearchInputs.reset();
+    auto inputs = std::make_unique<FrozenSearchInputs>();
+    const auto& keyboard = mPiano.getKeyboard();
+    inputs->bassKeys = keyboard.getNumberOfBassKeys();
+    inputs->breakKey = inputs->bassKeys;
+    if (mParameters && mParameters->hasIntParameter("breakKeyIndex"))
+    {
+        const int configured = mParameters->getIntParameter("breakKeyIndex");
+        if (configured > 0) inputs->breakKey = configured;
+    }
+    inputs->firstTransition = keyboard.getFirstCurvatureBreak();
+    inputs->secondTransition = keyboard.getTrebleCurvatureBreak();
+    inputs->anchorWeight = bassAnchorWeight();
+    inputs->transitionMode = mParameters && mParameters->hasStringParameter("extraCurvatureTransitions")
+        ? mParameters->getStringParameter("extraCurvatureTransitions") : "both";
+    inputs->breakAttenuation = mParameters && mParameters->hasDoubleParameter("breakAttenuation")
+        ? mParameters->getDoubleParameter("breakAttenuation") : 0.1;
+    inputs->tolerances.reserve(static_cast<size_t>(mNumberOfKeys));
+    inputs->equalTemperamentBins.reserve(static_cast<size_t>(mNumberOfKeys));
+    for (int k = 0; k < mNumberOfKeys; ++k)
+    {
+        inputs->tolerances.push_back(getTolerance(k));
+        inputs->equalTemperamentBins.push_back(ftom(mPiano.getEqualTempFrequency(k, 0.0, 440.0)));
+    }
+    mFrozenSearchInputs = std::move(inputs);
+}
+
+int EntropyMinimizer::searchBreakKey() const
+{
+    if (mFrozenSearchInputs) return mFrozenSearchInputs->breakKey;
+    int key = mPiano.getKeyboard().getNumberOfBassKeys();
+    if (mParameters && mParameters->hasIntParameter("breakKeyIndex"))
+    {
+        const int configured = mParameters->getIntParameter("breakKeyIndex");
+        if (configured > 0) key = configured;
+    }
+    return key;
+}
+
 int EntropyMinimizer::bassAnchorEnd() const
 {
+    if (mFrozenSearchInputs) return std::max(0, std::min(mNumberOfKeys, mFrozenSearchInputs->breakKey));
     int end = mPiano.getKeyboard().getNumberOfBassKeys();
     if (mParameters && mParameters->hasIntParameter("breakKeyIndex"))
     {
@@ -993,6 +1040,7 @@ int EntropyMinimizer::bassAnchorEnd() const
 
 double EntropyMinimizer::bassAnchorWeight() const
 {
+    if (mFrozenSearchInputs) return mFrozenSearchInputs->anchorWeight;
     const double weight = mParameters && mParameters->hasDoubleParameter("bassAnchorWeight")
         ? mParameters->getDoubleParameter("bassAnchorWeight") : 0.000002;
     return std::isfinite(weight) ? std::max(0.0, weight) : 0.0;
@@ -1021,6 +1069,15 @@ double EntropyMinimizer::computeObjective(double h, double r, double lambda,
 
 CurvatureTransitions EntropyMinimizer::curvatureTransitions(int breakKey) const
 {
+    if (mFrozenSearchInputs)
+    {
+        const auto& inputs = *mFrozenSearchInputs;
+        const int first = inputs.firstTransition;
+        const int second = inputs.secondTransition;
+        return makeCurvatureTransitions(breakKey, curvatureTransitionMode(inputs.transitionMode),
+            first > 0 && first < mNumberOfKeys ? first : 0,
+            second > 0 && second < mNumberOfKeys ? second : 0, inputs.breakAttenuation);
+    }
     const std::string mode = mParameters && mParameters->hasStringParameter("extraCurvatureTransitions")
         ? mParameters->getStringParameter("extraCurvatureTransitions") : "both";
     const int first = mPiano.getKeyboard().getFirstCurvatureBreak();
@@ -1036,13 +1093,7 @@ double EntropyMinimizer::computeCurvaturePenalty(
     const std::vector<double>& pitches, const std::vector<unsigned char>& active) const
 {
     if (pitches.size() < 3) return 0.0;
-    int breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
-    if (mParameters && mParameters->hasIntParameter("breakKeyIndex"))
-    {
-        const int configured = mParameters->getIntParameter("breakKeyIndex");
-        if (configured > 0) breakKey = configured;
-        else breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
-    }
+    int breakKey = searchBreakKey();
     breakKey = std::max(1, std::min(static_cast<int>(pitches.size()) - 1, breakKey));
     const auto transitions = curvatureTransitions(breakKey);
 
@@ -1066,14 +1117,14 @@ double EntropyMinimizer::computeCurvaturePenalty(
 void EntropyMinimizer::rebuildAccumulatorFor(
     const std::vector<double>& pitches, const std::vector<unsigned char>& active)
 {
-    mEntropyAccumulator.clear();
+    mSearch.accumulator.clear();
     for (int key = 0; key < mNumberOfKeys; ++key)
     {
         if (active.size() == pitches.size() && !active[static_cast<size_t>(key)]) continue;
         int shift = 0;
-        const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+        const auto& spectrum = mSearch.bank.spectrumForPitch(
             key, pitches[static_cast<size_t>(key)], mRecordedPitches[static_cast<size_t>(key)], shift);
-        mEntropyAccumulator.add(spectrum, shift);
+        mSearch.accumulator.add(spectrum, shift);
     }
 }
 
@@ -1088,7 +1139,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
     if (pitches.size() != static_cast<size_t>(mNumberOfKeys)) return false;
     if (fixed && fixed->size() != pitches.size()) return false;
     rebuildAccumulatorFor(pitches, active);
-    entropy = mEntropyAccumulator.entropy();
+    entropy = mSearch.accumulator.entropy();
     curvature = computeCurvaturePenalty(pitches, active);
     const double improvementThreshold = 1e-10;
     const double tieTolerance = 1e-12;
@@ -1115,12 +1166,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
     { return std::abs(value - mInitialPitch[static_cast<size_t>(k)]) <= getTolerance(k) + 1e-9; };
     auto curvatureAfterSingleMove = [&](int key, double value)
     {
-        int breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
-        if (mParameters && mParameters->hasIntParameter("breakKeyIndex"))
-        {
-            const int configured = mParameters->getIntParameter("breakKeyIndex");
-            if (configured > 0) breakKey = configured;
-        }
+        const int breakKey = searchBreakKey();
         const auto transitions = curvatureTransitions(breakKey);
         auto term = [&](int center, double replacement)
         {
@@ -1183,9 +1229,9 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                 const double oldCurvature = curvature;
                 const double oldScore = score(oldEntropy, oldCurvature, anchor);
                 int oldShift = 0;
-                const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(
+                const auto& oldSpectrum = mSearch.bank.spectrumForPitch(
                     key, oldPitch, mRecordedPitches[index], oldShift);
-                mEntropyAccumulator.remove(oldSpectrum, oldShift);
+                mSearch.accumulator.remove(oldSpectrum, oldShift);
 
                 double bestPitch = oldPitch;
                 double bestEntropy = oldEntropy;
@@ -1205,9 +1251,9 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                     const double candidate = origin + coordinateStep * static_cast<double>(grid);
                     if (!inBounds(key, candidate)) continue;
                     int shift = 0;
-                    const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+                    const auto& spectrum = mSearch.bank.spectrumForPitch(
                         key, candidate, mRecordedPitches[index], shift);
-                    const double candidateEntropy = mEntropyAccumulator.evaluateAddition(spectrum, shift);
+                    const double candidateEntropy = mSearch.accumulator.evaluateAddition(spectrum, shift);
                     const double candidateCurvature = curvatureAfterSingleMove(key, candidate);
                     const double candidateScore = score(candidateEntropy, candidateCurvature, anchorAfterMove(key, candidate));
                     if (candidateScore < bestScore - improvementThreshold
@@ -1223,9 +1269,9 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                 const bool changed = bestPitch != oldPitch;
                 const double committedPitch = changed ? bestPitch : oldPitch;
                 int committedShift = 0;
-                const auto& committedSpectrum = mKeyShiftBank.spectrumForPitch(
+                const auto& committedSpectrum = mSearch.bank.spectrumForPitch(
                     key, committedPitch, mRecordedPitches[index], committedShift);
-                mEntropyAccumulator.add(committedSpectrum, committedShift);
+                mSearch.accumulator.add(committedSpectrum, committedShift);
                 if (changed)
                 {
                     if (std::abs(bestPitch - oldPitch) > largestMove)
@@ -1237,7 +1283,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                     }
                     anchor = anchorAfterMove(key, bestPitch);
                     pitches[index] = bestPitch;
-                    if (!fixed) { mPitch[index] = bestPitch; updateTuningcurve(key); }
+                    if (!fixed) { mSearch.pitch[index] = bestPitch; updateTuningcurve(key); }
                     entropy = bestEntropy;
                     curvature = bestCurvature;
                     changedAny = true;
@@ -1245,7 +1291,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             }
         }
         if (traceSweeps)
-            mSweepTrace.push_back({mSweepTraceContext, lambda, mollifierScale, radius,
+            mSearch.sweepTrace.push_back({mSearch.sweepTraceContext, lambda, mollifierScale, radius,
                 largestMove, moveKey, moveFrom, moveTo, entropy, curvature});
         return changedAny;
     };
@@ -1265,7 +1311,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
         const std::vector<double> oldPitches = pitches;
         for (int key : changedKeys) pitches[static_cast<size_t>(key)] += delta;
         rebuildAccumulatorFor(pitches, active);
-        const double newEntropy = mEntropyAccumulator.entropy();
+        const double newEntropy = mSearch.accumulator.entropy();
         const double newCurvature = computeCurvaturePenalty(pitches, active);
         if (score(newEntropy, newCurvature, fullAnchor()) < oldScore - improvementThreshold)
         {
@@ -1276,7 +1322,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             {
                 if (!fixed)
                 {
-                    mPitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
+                    mSearch.pitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
                     updateTuningcurve(key);
                 }
             }
@@ -1296,7 +1342,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
         {
             const bool changed = optimizeCoordinates(windowCents, maxSweeps == 1);
             rebuildAccumulatorFor(pitches, active);
-            entropy = mEntropyAccumulator.entropy();
+            entropy = mSearch.accumulator.entropy();
             curvature = computeCurvaturePenalty(pitches, active);
             noGain = changed ? 0 : noGain + 1;
             ++sweeps;
@@ -1338,7 +1384,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             {
                 const int key = block.front();
                 const int bin = std::max(0, std::min(NumberOfBins - 1,
-                    MathTools::roundToInteger(ftom(mPiano.getEqualTempFrequency(key, 0.0, 440.0)))));
+                    MathTools::roundToInteger(mFrozenSearchInputs ? mFrozenSearchInputs->equalTemperamentBins[static_cast<size_t>(key)] : ftom(mPiano.getEqualTempFrequency(key, 0.0, 440.0)))));
                 step = std::max(0.1, 0.5 * widths[static_cast<size_t>(bin)]);
             }
             step = std::round(step * 10.0) / 10.0;
@@ -1350,9 +1396,9 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             for (int key : block)
             {
                 int shift = 0;
-                const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+                const auto& spectrum = mSearch.bank.spectrumForPitch(
                     key, saved[static_cast<size_t>(key)], mRecordedPitches[static_cast<size_t>(key)], shift);
-                mEntropyAccumulator.remove(spectrum, shift);
+                mSearch.accumulator.remove(spectrum, shift);
             }
             bool enumerationAborted = false;
             std::function<void(size_t)> enumerate = [&](size_t position)
@@ -1366,7 +1412,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                 }
                 if (position == block.size())
                 {
-                    const double h = mEntropyAccumulator.entropy();
+                    const double h = mSearch.accumulator.entropy();
                     const double r = computeCurvaturePenalty(pitches, active);
                     const double j = score(h, r, fullAnchor());
                     if (j < bestScore - improvementThreshold) { bestScore = j; bestPitches = pitches; }
@@ -1381,11 +1427,11 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                     if (!inBounds(key, value)) continue;
                     pitches[index] = value;
                     int shift = 0;
-                    const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+                    const auto& spectrum = mSearch.bank.spectrumForPitch(
                         key, value, mRecordedPitches[index], shift);
-                    mEntropyAccumulator.add(spectrum, shift);
+                    mSearch.accumulator.add(spectrum, shift);
                     enumerate(position + 1);
-                    mEntropyAccumulator.remove(spectrum, shift);
+                    mSearch.accumulator.remove(spectrum, shift);
                     if (enumerationAborted) break;
                 }
                 pitches[index] = origin;
@@ -1394,9 +1440,9 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
             for (int key : block)
             {
                 int shift = 0;
-                const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+                const auto& spectrum = mSearch.bank.spectrumForPitch(
                     key, saved[static_cast<size_t>(key)], mRecordedPitches[static_cast<size_t>(key)], shift);
-                mEntropyAccumulator.add(spectrum, shift);
+                mSearch.accumulator.add(spectrum, shift);
             }
             if (enumerationAborted)
             {
@@ -1410,14 +1456,14 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                 pitches = bestPitches;
                 anchor = fullAnchor();
                 rebuildAccumulatorFor(pitches, active);
-                entropy = mEntropyAccumulator.entropy();
+                entropy = mSearch.accumulator.entropy();
                 curvature = computeCurvaturePenalty(pitches, active);
                 for (int key : block)
                 {
                     if (pitches[static_cast<size_t>(key)] == saved[static_cast<size_t>(key)]) continue;
                     if (!fixed)
                     {
-                        mPitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
+                        mSearch.pitch[static_cast<size_t>(key)] = pitches[static_cast<size_t>(key)];
                         updateTuningcurve(key);
                     }
                 }
@@ -1451,14 +1497,14 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
         const bool coordinateChanged = optimizeCoordinates(windowCents);
         changed = coordinateChanged || changed;
 
-        const std::vector<double> previousBins = mEntropyAccumulator.values();
-        const double previousT = mEntropyAccumulator.weightedLogSum();
+        const std::vector<double> previousBins = mSearch.accumulator.values();
+        const double previousT = mSearch.accumulator.weightedLogSum();
         rebuildAccumulatorFor(pitches, active);
         double maxBinError = 0.0;
-        const auto& rebuiltBins = mEntropyAccumulator.values();
+        const auto& rebuiltBins = mSearch.accumulator.values();
         for (size_t bin = 0; bin < previousBins.size(); ++bin)
             maxBinError = std::max(maxBinError, std::abs(previousBins[bin] - rebuiltBins[bin]));
-        const double absoluteTError = std::abs(previousT - mEntropyAccumulator.weightedLogSum());
+        const double absoluteTError = std::abs(previousT - mSearch.accumulator.weightedLogSum());
         const bool relativeTAvailable = std::abs(previousT) > 1e-12;
         const double relativeTError = relativeTAvailable
             ? absoluteTError / std::abs(previousT) : 0.0;
@@ -1476,7 +1522,7 @@ bool EntropyMinimizer::optimizePass(std::vector<double>& pitches,
                     maxBinError, absoluteTError);
             }
         }
-        entropy = mEntropyAccumulator.entropy();
+        entropy = mSearch.accumulator.entropy();
         curvature = computeCurvaturePenalty(pitches, active);
         noGainCycles = changed ? 0 : noGainCycles + 1;
         if (progressTick) progressTick();
@@ -1635,7 +1681,7 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
 {
     if (mNumberOfKeys <= 0 || mKeyNumberOfA4 < 0 || mKeyNumberOfA4 >= mNumberOfKeys)
         return false;
-    LogI("Building candidate seeds: C0, C1, C2, C3, C3pc, C2pc");
+    LogI("Building candidate seeds");
     const TraditionalCandidateConfig config;
     const double gridScale = 1.0 / config.gridCents;
     const auto snap = [&config](double value)
@@ -2066,7 +2112,7 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
             CandidateResult::ConstructionStage stage;
             stage.id = std::string("pc-") + pitchClass.first;
             stage.activeKeyCount = static_cast<int>(std::count(active.begin(), active.end(), 1));
-            stage.entropyBefore = mEntropyAccumulator.entropy();
+            stage.entropyBefore = mSearch.accumulator.entropy();
             stage.curvatureBefore = computeCurvaturePenalty(candidate.pitches, active);
             const auto stageStart = std::chrono::steady_clock::now();
 
@@ -2093,13 +2139,13 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                     if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
                     const size_t index = static_cast<size_t>(key);
                     const double oldPitch = candidate.pitches[index];
-                    const double oldEntropy = mEntropyAccumulator.entropy();
+                    const double oldEntropy = mSearch.accumulator.entropy();
                     const double oldLocalR = localCurvature(key, oldPitch);
                     const double oldAnchorDelta = key < anchorEnd ? oldPitch - mInitialPitch[index] : 0.0;
                     int oldShift = 0;
-                    const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(
+                    const auto& oldSpectrum = mSearch.bank.spectrumForPitch(
                         key, oldPitch, mRecordedPitches[index], oldShift);
-                    mEntropyAccumulator.remove(oldSpectrum, oldShift);
+                    mSearch.accumulator.remove(oldSpectrum, oldShift);
 
                     double bestPitch = oldPitch;
                     // Les contributions des autres triplets et notes sont
@@ -2115,9 +2161,9 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                         if (terminateThread() || std::chrono::steady_clock::now() >= deadline) return false;
                         const double value = 0.1 * static_cast<double>(grid);
                         int shift = 0;
-                        const auto& spectrum = mKeyShiftBank.spectrumForPitch(
+                        const auto& spectrum = mSearch.bank.spectrumForPitch(
                             key, value, mRecordedPitches[index], shift);
-                        const double entropy = mEntropyAccumulator.evaluateAddition(spectrum, shift);
+                        const double entropy = mSearch.accumulator.evaluateAddition(spectrum, shift);
                         const double anchorDelta = key < anchorEnd ? value - mInitialPitch[index] : 0.0;
                         const double score = entropy + constructionLambda * localCurvature(key, value)
                             + anchorWeight * anchorDelta * anchorDelta;
@@ -2130,9 +2176,9 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                     }
 
                     int committedShift = 0;
-                    const auto& committedSpectrum = mKeyShiftBank.spectrumForPitch(
+                    const auto& committedSpectrum = mSearch.bank.spectrumForPitch(
                         key, bestPitch, mRecordedPitches[index], committedShift);
-                    mEntropyAccumulator.add(committedSpectrum, committedShift);
+                    mSearch.accumulator.add(committedSpectrum, committedShift);
                     if (bestPitch != oldPitch)
                     {
                         candidate.pitches[index] = bestPitch;
@@ -2145,7 +2191,7 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                 if (!changed) break;
             }
 
-            stage.entropyAfter = mEntropyAccumulator.entropy();
+            stage.entropyAfter = mSearch.accumulator.entropy();
             stage.curvatureAfter = computeCurvaturePenalty(candidate.pitches, active);
             stage.elapsedSeconds = std::chrono::duration<double>(
                 std::chrono::steady_clock::now() - stageStart).count();
@@ -2191,12 +2237,12 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
             ? mParameters->getDoubleParameter("scale") : 1.0;
         const int noGain = mParameters && mParameters->hasIntParameter("maxNoGainCycles")
             ? std::max(1, mParameters->getIntParameter("maxNoGainCycles")) : 1;
-        const auto previousContext = mSweepTraceContext;
-        mSweepTraceContext = family;
+        const auto previousContext = mSearch.sweepTraceContext;
+        mSearch.sweepTraceContext = family;
         for (const auto& pitchClass : fifths)
         {
             if (terminateThread() || std::chrono::steady_clock::now() >= deadline)
-            { mSweepTraceContext = previousContext; return false; }
+            { mSearch.sweepTraceContext = previousContext; return false; }
             std::vector<int> added;
             for (int key = 0; key < mNumberOfKeys; ++key)
             {
@@ -2216,13 +2262,13 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
                     .arg(static_cast<int>(std::count(active.begin(), active.end(), 1))));
             stage.activeKeyCount = static_cast<int>(std::count(active.begin(), active.end(), 1));
             rebuildAccumulatorFor(candidate.pitches, active);
-            stage.entropyBefore = mEntropyAccumulator.entropy();
+            stage.entropyBefore = mSearch.accumulator.entropy();
             stage.curvatureBefore = computeCurvaturePenalty(candidate.pitches, active);
             const auto stageStart = std::chrono::steady_clock::now();
             double h = stage.entropyBefore, r = stage.curvatureBefore;
             const bool ok = optimizePass(candidate.pitches, active, 2e-5, radius, scale, noGain,
                 deadline, h, r, {}, false, 1, 0, 0.1, &fixed);
-            if (!ok) { mSweepTraceContext = previousContext; return false; }
+            if (!ok) { mSearch.sweepTraceContext = previousContext; return false; }
             stage.entropyAfter = h;
             stage.curvatureAfter = r;
             stage.elapsedSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - stageStart).count();
@@ -2232,7 +2278,7 @@ bool EntropyMinimizer::generateCandidateSeeds(std::vector<CandidateResult>& cand
             LogD("Candidate %s cumulative fifths %s: active=%d H=%.8f -> %.8f R=%.3f -> %.3f",
                 family.c_str(), pitchClass.first, stage.activeKeyCount, stage.entropyBefore, h, stage.curvatureBefore, r);
         }
-        mSweepTraceContext = previousContext;
+        mSearch.sweepTraceContext = previousContext;
         candidate.constructionSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         candidates.push_back(std::move(candidate));
         if (progressTick) progressTick();
@@ -2315,9 +2361,9 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
     // bank after each operation, including when a deadline is reached.
     auto atScale = [&](size_t scale, const std::function<bool()>& operation)
     {
-        std::swap(mKeyShiftBank, banks[scale]);
+        std::swap(mSearch.bank, banks[scale]);
         const bool ok = operation();
-        std::swap(mKeyShiftBank, banks[scale]);
+        std::swap(mSearch.bank, banks[scale]);
         return ok;
     };
     auto inBounds = [&](int key, double value)
@@ -2327,12 +2373,9 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
     auto evaluate = [&](const std::vector<double>& curve, double lambda)
     {
         rebuildAccumulatorFor(curve, active);
-        return computeObjective(mEntropyAccumulator.entropy(), computeCurvaturePenalty(curve, active), lambda, curve, active);
+        return computeObjective(mSearch.accumulator.entropy(), computeCurvaturePenalty(curve, active), lambda, curve, active);
     };
-    int breakKey = mPiano.getKeyboard().getNumberOfBassKeys();
-    if (mParameters && mParameters->hasIntParameter("breakKeyIndex")
-        && mParameters->getIntParameter("breakKeyIndex") > 0)
-        breakKey = mParameters->getIntParameter("breakKeyIndex");
+    int breakKey = searchBreakKey();
     breakKey = std::max(1, std::min(mNumberOfKeys - 1, breakKey));
     const auto transitions = curvatureTransitions(breakKey);
     auto localCurvature = [&](const std::vector<double>& curve, int key, double value)
@@ -2357,8 +2400,8 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         const double fixedAnchor = bassAnchorWeight() * computeBassAnchorPenalty(curve, active);
         const double anchorWeight = bassAnchorWeight();
         int oldShift = 0;
-        const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(key, original, mRecordedPitches[index], oldShift);
-        mEntropyAccumulator.remove(oldSpectrum, oldShift);
+        const auto& oldSpectrum = mSearch.bank.spectrumForPitch(key, original, mRecordedPitches[index], oldShift);
+        mSearch.accumulator.remove(oldSpectrum, oldShift);
         const double lo = std::max(mInitialPitch[index] - getTolerance(key), original - radius);
         const double hi = std::min(mInitialPitch[index] + getTolerance(key), original + radius);
         const int first = static_cast<int>(std::ceil((lo - original) / step - 1e-8));
@@ -2368,16 +2411,16 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
             const double value = original + n * step;
             if (!inBounds(key, value)) continue;
             int shift = 0;
-            const auto& spectrum = mKeyShiftBank.spectrumForPitch(key, value, mRecordedPitches[index], shift);
-            points.emplace_back(value, mEntropyAccumulator.evaluateAddition(spectrum, shift)
+            const auto& spectrum = mSearch.bank.spectrumForPitch(key, value, mRecordedPitches[index], shift);
+            points.emplace_back(value, mSearch.accumulator.evaluateAddition(spectrum, shift)
                 + lambda * (fixedCurvature + localCurvature(curve, key, value))
                 + fixedAnchor + anchorWeight * (key < bassAnchorEnd() ? (value - mInitialPitch[index]) * (value - mInitialPitch[index])
                     - (original - mInitialPitch[index]) * (original - mInitialPitch[index]) : 0.0));
         }
         curve[index] = original;
         int shift = 0;
-        const auto& restored = mKeyShiftBank.spectrumForPitch(key, original, mRecordedPitches[index], shift);
-        mEntropyAccumulator.add(restored, shift);
+        const auto& restored = mSearch.bank.spectrumForPitch(key, original, mRecordedPitches[index], shift);
+        mSearch.accumulator.add(restored, shift);
         return !stopped();
     };
     auto bestPoint = [](const std::vector<Point>& points)
@@ -2392,7 +2435,7 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
                   double scale, int order, int sweeps, double step = 0.1)
     {
         double h = 0.0, r = 0.0;
-        mPitch = curve;
+        mSearch.pitch = curve;
         return optimizePass(curve, active, lambda, radius, scale, std::max(1, maxNoGainCycles),
             deadline, h, r, {}, true, order, sweeps, step);
     };
@@ -2525,7 +2568,7 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         result.entropyByPass.clear(); result.curvatureByPass.clear();
         result.completed = false; result.evaluated = false;
         const auto start = Clock::now();
-        mSweepTraceContext = id;
+        mSearch.sweepTraceContext = id;
         const bool isM2 = method == "M2-PostCD" || method == "M2-PostA+";
         const bool isF2 = method == "F2_W10_Post";
         const ScaleIndices runScales = (isM2 || isF2) ? ScaleIndices{3} : activeScales;
@@ -2561,7 +2604,7 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
             if (!ok) return false;
             result.lambdaPasses.push_back(lambda);
             result.mollifierScalesByPass.push_back(scale);
-            result.entropyByPass.push_back(mEntropyAccumulator.entropy());
+            result.entropyByPass.push_back(mSearch.accumulator.entropy());
             result.curvatureByPass.push_back(computeCurvaturePenalty(result.pitches, active));
         }
         result.entropy = result.entropyByPass.back();
@@ -2571,17 +2614,17 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
         atScale(3, [&]()
         {
             rebuildAccumulatorFor(result.seedPitches, active);
-            result.initialEntropy = mEntropyAccumulator.entropy();
+            result.initialEntropy = mSearch.accumulator.entropy();
             return true;
         });
         result.elapsedSeconds = std::chrono::duration<double>(Clock::now() - start).count();
         if (!mCommunSpectra.empty())
         {
-            const auto saved = mPitch;
-            mPitch = result.pitches;
+            const auto saved = mSearch.pitch;
+            mSearch.pitch = result.pitches;
             setAllSpectralComponentsCommun();
             result.commonEntropy = computeEntropyCommun();
-            mPitch = saved;
+            mSearch.pitch = saved;
         }
         LogI("Comparison %s done: lambda=%.6g H=%.8f R_Break=%.3f J_ref=%.8f",
             id.c_str(), lambda, result.entropy, result.curvature, result.objective);
@@ -2776,7 +2819,7 @@ bool EntropyMinimizer::runCandidateComparison(std::vector<CandidateResult>& cand
 
 double EntropyMinimizer::computeEntropy()
 {
-    return mEntropyAccumulator.entropy();
+    return mSearch.accumulator.entropy();
 }
 
 //-----------------------------------------------------------------------------
@@ -2802,10 +2845,11 @@ double EntropyMinimizer::computeEntropy()
 
 void EntropyMinimizer::minimizeEntropyDeterministic()
 {
+    freezeSearchInputs();
     using Clock = std::chrono::steady_clock;
     const auto runStart = Clock::now();
-    mSweepTrace.clear();
-    mSweepTraceContext.clear();
+    mSearch.sweepTrace.clear();
+    mSearch.sweepTraceContext.clear();
     double timeBudgetSeconds = 18000.0;
     double windowCents = 3.0;
     double toleranceScale = 1.0;
@@ -2995,19 +3039,25 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     }
     for (auto& candidate : candidates) candidate.seedPitches = candidate.pitches;
     totalGlobalPasses = candidates.size() * lambdaSchedule.size() * mollifierScaleSchedule.size();
-    LogI("Candidate generation %s: %zu candidates in %.1f s",
-        seedsComplete ? "complete" : "partial", candidates.size(),
+    std::ostringstream candidateIds;
+    for (size_t i = 0; i < candidates.size(); ++i)
+    {
+        if (i > 0) candidateIds << ", ";
+        candidateIds << candidates[i].id;
+    }
+    LogI("Candidate generation %s: %zu candidates [%s] in %.1f s",
+        seedsComplete ? "complete" : "partial", candidates.size(), candidateIds.str().c_str(),
         std::chrono::duration<double>(Clock::now() - seedGenerationStart).count());
     setProgressAtLeast(0.60);
 
     std::vector<unsigned char> allActive(static_cast<size_t>(mNumberOfKeys), 1);
     double recordedEntropy = 0.0;
     {
-        const auto saved = mPitch;
-        for (int k = 0; k < mNumberOfKeys; ++k) mPitch[static_cast<size_t>(k)] = getRecordedPitchET440(k);
-        rebuildAccumulatorFor(mPitch, allActive);
-        recordedEntropy = mEntropyAccumulator.entropy();
-        mPitch = saved;
+        const auto saved = mSearch.pitch;
+        for (int k = 0; k < mNumberOfKeys; ++k) mSearch.pitch[static_cast<size_t>(k)] = getRecordedPitchET440(k);
+        rebuildAccumulatorFor(mSearch.pitch, allActive);
+        recordedEntropy = mSearch.accumulator.entropy();
+        mSearch.pitch = saved;
     }
     mH_rec_moteur = recordedEntropy;
     MessageHandler::send<MessageEntropyUpdate>(mH_rec_moteur, mH_rec_moteur, 0.0, 0.0, false);
@@ -3025,7 +3075,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
                 break;
             }
             rebuildAccumulatorFor(candidate.pitches, allActive);
-            candidate.entropy = candidate.initialEntropy = mEntropyAccumulator.entropy();
+            candidate.entropy = candidate.initialEntropy = mSearch.accumulator.entropy();
             candidate.curvature = computeCurvaturePenalty(candidate.pitches, allActive);
             candidate.objective = computeObjective(candidate.entropy, candidate.curvature,
                 selectionLambda, candidate.pitches, allActive);
@@ -3038,11 +3088,11 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
             candidate.completed = candidate.evaluated = true;
             if (!mCommunSpectra.empty())
             {
-                const auto saved = mPitch;
-                mPitch = candidate.pitches;
+                const auto saved = mSearch.pitch;
+                mSearch.pitch = candidate.pitches;
                 setAllSpectralComponentsCommun();
                 candidate.commonEntropy = computeEntropyCommun();
-                mPitch = saved;
+                mSearch.pitch = saved;
             }
             if (!best || candidate.objective < best->objective) best = &candidate;
             LogI("Initial candidate %s: H=%.8f R_Break=%.6f J=%.8f",
@@ -3098,7 +3148,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         const double currentMollifierScale = mollifierScale * mollifierScaleSchedule[scaleIndex];
         // bankSources point to the cached pre-mollifier spectra, so every
         // scale is rebuilt from the same source instead of blurring in a chain.
-        if (!mKeyShiftBank.build(bankSources, mRecordedPitches, currentMollifierScale, maxBassWidth))
+        if (!mSearch.bank.build(bankSources, mRecordedPitches, currentMollifierScale, maxBassWidth))
         {
             LogE("Could not rebuild KeyShiftBank for mollifier scale %.6g", currentMollifierScale);
             stopStatus = "key_shift_bank_rebuild_failed";
@@ -3114,19 +3164,19 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
             if (Clock::now() >= deadline) { stopStatus = "time_budget"; abortOptimization = true; break; }
             CandidateResult& candidate = candidates[candidateIndex];
             std::vector<double> curve = candidate.pitches;
-            mPitch = curve;
+            mSearch.pitch = curve;
             updateTuningcurve(curve);
             rebuildAccumulatorFor(curve, allActive);
-            double h = mEntropyAccumulator.entropy();
+            double h = mSearch.accumulator.entropy();
             double r = computeCurvaturePenalty(curve, allActive);
             if (scaleIndex == 0)
                 candidate.evaluated = true;
             if (scaleIndex + 1 == mollifierScaleSchedule.size())
             {
                 rebuildAccumulatorFor(candidate.seedPitches, allActive);
-                candidate.initialEntropy = mEntropyAccumulator.entropy();
+                candidate.initialEntropy = mSearch.accumulator.entropy();
                 rebuildAccumulatorFor(curve, allActive);
-                h = mEntropyAccumulator.entropy();
+                h = mSearch.accumulator.entropy();
                 r = computeCurvaturePenalty(curve, allActive);
             }
 
@@ -3158,7 +3208,7 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
                         .arg(passIndex)
                         .arg(lambdaSchedule.size())
                         .arg(currentLambda, 0, 'g', 4));
-                mSweepTraceContext = candidate.id;
+                mSearch.sweepTraceContext = candidate.id;
                 if (!optimizePass(curve, allActive, currentLambda, windowCents,
                     currentMollifierScale, maxNoGainCycles, deadline, h, r))
                 {
@@ -3194,11 +3244,11 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
                     candidate.entropy, candidate.curvature, candidate.objective);
                 if (!mCommunSpectra.empty())
                 {
-                    const auto savedPitch = mPitch;
-                    mPitch = candidate.pitches;
+                    const auto savedPitch = mSearch.pitch;
+                    mSearch.pitch = candidate.pitches;
                     setAllSpectralComponentsCommun();
                     candidate.commonEntropy = computeEntropyCommun();
-                    mPitch = savedPitch;
+                    mSearch.pitch = savedPitch;
                 }
                 if (!best || candidate.objective < best->objective) best = &candidate;
             }
@@ -3211,25 +3261,25 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
         // On cancellation or budget exhaustion, retain the first available seed.
         best = &candidates.front();
         best->pitches = candidates.front().pitches;
-        mPitch = best->pitches;
-        rebuildAccumulatorFor(mPitch, allActive);
-        best->entropy = mEntropyAccumulator.entropy();
+        mSearch.pitch = best->pitches;
+        rebuildAccumulatorFor(mSearch.pitch, allActive);
+        best->entropy = mSearch.accumulator.entropy();
         best->initialEntropy = best->entropy;
-        best->curvature = computeCurvaturePenalty(mPitch, allActive);
-        best->objective = computeObjective(best->entropy, best->curvature, selectionLambda, mPitch, allActive);
+        best->curvature = computeCurvaturePenalty(mSearch.pitch, allActive);
+        best->objective = computeObjective(best->entropy, best->curvature, selectionLambda, mSearch.pitch, allActive);
         best->evaluated = true;
     }
     else
     {
-        mPitch = best->pitches;
+        mSearch.pitch = best->pitches;
     }
-    if (!mKeyShiftBank.build(bankSources, mRecordedPitches, mollifierScale, maxBassWidth))
+    if (!mSearch.bank.build(bankSources, mRecordedPitches, mollifierScale, maxBassWidth))
     {
         LogE("Could not restore the final reference mollifier scale %.6g", mollifierScale);
         return;
     }
     setAllSpectralComponents();
-    updateTuningcurve(mPitch);
+    updateTuningcurve(mSearch.pitch);
     const double sparseFinalEntropy = computeEntropy();
     mH_courbe_moteur = sparseFinalEntropy;
     if (mMoteurSpectraCalculate.size() == static_cast<size_t>(mNumberOfKeys))
@@ -3274,8 +3324,8 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     LogI("Final H_moteur: sparse=%.8f, displayed dense=%.8f, delta=%.3e",
         sparseFinalEntropy, mH_courbe_moteur, mH_courbe_moteur - sparseFinalEntropy);
     best->entropy = mH_courbe_moteur;
-    best->curvature = computeCurvaturePenalty(mPitch, allActive);
-    best->objective = computeObjective(best->entropy, best->curvature, selectionLambda, mPitch, allActive);
+    best->curvature = computeCurvaturePenalty(mSearch.pitch, allActive);
+    best->objective = computeObjective(best->entropy, best->curvature, selectionLambda, mSearch.pitch, allActive);
     mH_courbe_commun = 0.0;
     if (mParameters) mParameters->setDoubleParameter("entropy", mH_courbe_moteur);
     if (mDisplayParameters) mDisplayParameters->setDoubleParameter("entropy", mH_courbe_moteur);
@@ -3283,11 +3333,11 @@ void EntropyMinimizer::minimizeEntropyDeterministic()
     const bool commonEntropyAvailable = !mCommunSpectra.empty();
     if (commonEntropyAvailable)
     {
-        const auto saved = mPitch;
-        for (int k = 0; k < mNumberOfKeys; ++k) mPitch[static_cast<size_t>(k)] = getRecordedPitchET440(k);
+        const auto saved = mSearch.pitch;
+        for (int k = 0; k < mNumberOfKeys; ++k) mSearch.pitch[static_cast<size_t>(k)] = getRecordedPitchET440(k);
         setAllSpectralComponentsCommun();
         mH_rec_commun = computeEntropyCommun();
-        mPitch = saved;
+        mSearch.pitch = saved;
         setAllSpectralComponentsCommun();
         mH_courbe_commun = computeEntropyCommun();
         best->commonEntropy = mH_courbe_commun;
@@ -3589,10 +3639,10 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
         candidateArray.append(item);
     }
     root.insert(QStringLiteral("candidates"), candidateArray);
-    if (!mSweepTrace.empty())
+    if (!mSearch.sweepTrace.empty())
     {
         QJsonArray sweeps;
-        for (const auto& trace : mSweepTrace)
+        for (const auto& trace : mSearch.sweepTrace)
         {
             QJsonObject entry;
             entry.insert(QStringLiteral("candidate"), QString::fromStdString(trace.context));
@@ -3613,9 +3663,9 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
     const bool bassDiagnostic = mParameters && mParameters->hasStringParameter("searchMode")
         && mParameters->getStringParameter("searchMode") == "bassdiagnostic";
     if (bassDiagnostic && stopStatus == "completed" && mNumberOfKeys > 12
-        && mPitch.size() == static_cast<size_t>(mNumberOfKeys)
-        && mRecordedPitches.size() == mPitch.size()
-        && mKeyShiftBank.numberOfKeys() == mNumberOfKeys)
+        && mSearch.pitch.size() == static_cast<size_t>(mNumberOfKeys)
+        && mRecordedPitches.size() == mSearch.pitch.size()
+        && mSearch.bank.numberOfKeys() == mNumberOfKeys)
     {
         const double configuredLambda = mParameters->hasDoubleParameter("lambda")
             ? mParameters->getDoubleParameter("lambda") : 2e-5;
@@ -3624,14 +3674,14 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
         const std::vector<unsigned char> active(static_cast<size_t>(mNumberOfKeys), 1);
         IncrementalEntropyAccumulator base;
         base.initialize(NumberOfBins, mLowerCutoff, mUpperCutoff);
-        (void)base.rebuild(mKeyShiftBank, mPitch, mRecordedPitches);
+        (void)base.rebuild(mSearch.bank, mSearch.pitch, mRecordedPitches);
         const double baseH = base.entropy();
-        const double baseR = computeCurvaturePenalty(mPitch, active);
+        const double baseR = computeCurvaturePenalty(mSearch.pitch, active);
         // Remove the first octave once. Each trial adds its own 12 spectra.
         for (int k = 0; k < 12; ++k)
         {
             int shift = 0;
-            const auto& spectrum = mKeyShiftBank.spectrumForPitch(k, mPitch[static_cast<size_t>(k)],
+            const auto& spectrum = mSearch.bank.spectrumForPitch(k, mSearch.pitch[static_cast<size_t>(k)],
                 mRecordedPitches[static_cast<size_t>(k)], shift);
             base.remove(spectrum, shift);
         }
@@ -3640,7 +3690,7 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
         diagnostic.insert(QStringLiteral("upperCutoffHz"), Key::IndexToFrequency(mUpperCutoff));
         diagnostic.insert(QStringLiteral("baseH"), baseH);
         diagnostic.insert(QStringLiteral("baseR"), baseR);
-        const double baseJ = computeObjective(baseH, baseR, lambda, mPitch, active);
+        const double baseJ = computeObjective(baseH, baseR, lambda, mSearch.pitch, active);
         diagnostic.insert(QStringLiteral("baseJ"), baseJ);
         QJsonArray trials;
         QJsonObject bestTrial;
@@ -3650,7 +3700,7 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
         {
             const double lift = 2.5 * liftStep;
             const double bow = 2.5 * bowStep;
-            std::vector<double> curve = mPitch;
+            std::vector<double> curve = mSearch.pitch;
             QJsonArray pitches, margins;
             bool withinTolerance = true;
             IncrementalEntropyAccumulator trial = base;
@@ -3659,14 +3709,14 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
                 const size_t index = static_cast<size_t>(k);
                 const double t = static_cast<double>(k) / 12.0;
                 if (liftStep != 0 || bowStep != 0)
-                    curve[index] = std::round(10.0 * (mPitch[index] + lift * (1.0 - t)
+                    curve[index] = std::round(10.0 * (mSearch.pitch[index] + lift * (1.0 - t)
                         + bow * std::sin(3.14159265358979323846 * t))) / 10.0;
                 const double margin = getTolerance(k) - std::abs(curve[index] - mInitialPitch[index]);
                 if (margin < -1e-9) withinTolerance = false;
                 pitches.append(curve[index]);
                 margins.append(margin);
                 int shift = 0;
-                const auto& spectrum = mKeyShiftBank.spectrumForPitch(k, curve[index],
+                const auto& spectrum = mSearch.bank.spectrumForPitch(k, curve[index],
                     mRecordedPitches[index], shift);
                 trial.add(spectrum, shift);
             }
@@ -3698,9 +3748,9 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
     if (mParameters && (diagnosticOnly || (mParameters->hasStringParameter("cutoffDiagnostic")
         && mParameters->getStringParameter("cutoffDiagnostic") == "on"))
         && stopStatus == "completed" && mNumberOfKeys > 0
-        && mPitch.size() == static_cast<size_t>(mNumberOfKeys)
-        && mRecordedPitches.size() == mPitch.size()
-        && mKeyShiftBank.numberOfKeys() == mNumberOfKeys)
+        && mSearch.pitch.size() == static_cast<size_t>(mNumberOfKeys)
+        && mRecordedPitches.size() == mSearch.pitch.size()
+        && mSearch.bank.numberOfKeys() == mNumberOfKeys)
     {
         // Use the restored reference-scale bank. All cutoffs see the same
         // pitches and spectra. No optimization or live accumulator is changed.
@@ -3722,7 +3772,7 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
             {
                 const size_t index = static_cast<size_t>(k);
                 int shift = 0;
-                const auto& spectrum = mKeyShiftBank.spectrumForPitch(k, mPitch[index],
+                const auto& spectrum = mSearch.bank.spectrumForPitch(k, mSearch.pitch[index],
                     mRecordedPitches[index], shift);
                 double energy = 0.0, added = 0.0, peak = 0.0;
                 int peakBin = -1;
@@ -3748,7 +3798,7 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
                 {
                     const double peakHz = Key::IndexToFrequency(peakBin);
                     const double fundamental = mPiano.getEqualTempFrequency(k, 0, 440)
-                        * std::pow(2.0, mPitch[index] / 1200.0);
+                        * std::pow(2.0, mSearch.pitch[index] / 1200.0);
                     key.insert(QStringLiteral("addedPeakHz"), peakHz);
                     key.insert(QStringLiteral("addedPeakValue"), peak);
                     key.insert(QStringLiteral("approxHarmonic"), fundamental > 0.0
@@ -3761,15 +3811,15 @@ void EntropyMinimizer::writeRunLog(const std::vector<CandidateResult>& candidate
             const int last = mNumberOfKeys - 1;
             const size_t lastIndex = static_cast<size_t>(last);
             int oldShift = 0;
-            const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(last, mPitch[lastIndex],
+            const auto& oldSpectrum = mSearch.bank.spectrumForPitch(last, mSearch.pitch[lastIndex],
                 mRecordedPitches[lastIndex], oldShift);
             accumulator.remove(oldSpectrum, oldShift);
             QJsonArray scan;
             for (int offset = -10; offset <= 10; ++offset)
             {
-                const double pitch = mPitch[lastIndex] + offset;
+                const double pitch = mSearch.pitch[lastIndex] + offset;
                 int shift = 0;
-                const auto& spectrum = mKeyShiftBank.spectrumForPitch(last, pitch,
+                const auto& spectrum = mSearch.bank.spectrumForPitch(last, pitch,
                     mRecordedPitches[lastIndex], shift);
                 const double h = accumulator.evaluateAddition(spectrum, shift);
                 QJsonObject point;
@@ -3842,7 +3892,7 @@ void EntropyMinimizer::minimizeEntropy ()
 
     // copy initial condition to the actual pitch
     for (int k=0; k<mNumberOfKeys; k++)
-        mPitch[k] = std::round(mInitialPitch[k] * 10.0) / 10.0;
+        mSearch.pitch[k] = std::round(mInitialPitch[k] * 10.0) / 10.0;
     updateTuningcurve();
 
     setAllSpectralComponents();
@@ -3850,8 +3900,8 @@ void EntropyMinimizer::minimizeEntropy ()
     // ===== DIAGNOSTIC TEMPORAIRE : état avant Monte-Carlo =====
     #if CONFIG_ENABLE_XMGRACE
         for (int k = 60; k < mNumberOfKeys; ++k)
-            LogI("DIAG BeforeMC: key=%d mPitch=%.1f mInitialPitch=%.3f",
-                k, mPitch[k], mInitialPitch[k]);
+            LogI("DIAG BeforeMC: key=%d mSearch.pitch=%.1f mInitialPitch=%.3f",
+                k, mSearch.pitch[k], mInitialPitch[k]);
     #endif
     // =========================================================
     
@@ -3859,12 +3909,12 @@ void EntropyMinimizer::minimizeEntropy ()
     // H_rec moteur est invariant pendant l'optimisation : on le calcule une
     // seule fois avant la boucle. H_commun sera calculé à la fin.
         {
-            std::vector<double> savePitch(mPitch);
+            std::vector<double> savePitch(mSearch.pitch);
             for (int k = 0; k < mNumberOfKeys; ++k)
-                mPitch[k] = getRecordedPitchET440(k);
+                mSearch.pitch[k] = getRecordedPitchET440(k);
             setAllSpectralComponents();
             mH_rec_moteur = computeEntropy();
-            mPitch = savePitch;
+            mSearch.pitch = savePitch;
             setAllSpectralComponents();
         }
     LogI("H_rec_moteur = %f", mH_rec_moteur);
@@ -3912,9 +3962,9 @@ void EntropyMinimizer::minimizeEntropy ()
 
         //output for testing
         //writeAccumulator("0-accumulator.dat");
-        //writeSpectrum(4,"tuned",mPitch[4]-getRecordedPitchET440(4));
-        //writeSpectrum(16,"tuned",mPitch[16]-getRecordedPitchET440(16));
-        //writeSpectrum(28,"tuned",mPitch[28]-getRecordedPitchET440(28));
+        //writeSpectrum(4,"tuned",mSearch.pitch[4]-getRecordedPitchET440(4));
+        //writeSpectrum(16,"tuned",mSearch.pitch[16]-getRecordedPitchET440(16));
+        //writeSpectrum(28,"tuned",mSearch.pitch[28]-getRecordedPitchET440(28));
     };
 
     double methodRatio = 1;
@@ -3998,7 +4048,7 @@ void EntropyMinimizer::minimizeEntropy ()
         if (probdist(generator)>methodRatio)
         // (a) Monte-Carlo step by changing the pitch of an individual key
         {
-            double oldpitch = mPitch[keynumber];
+            double oldpitch = mSearch.pitch[keynumber];
             double initialpitch =  mInitialPitch[keynumber];
             double tolerance = getTolerance(keynumber);
             double newpitch;
@@ -4009,19 +4059,19 @@ void EntropyMinimizer::minimizeEntropy ()
                     and not terminateThread());
 
             int oldShift = 0;
-            const auto& oldSpectrum = mKeyShiftBank.spectrumForPitch(keynumber, oldpitch,
+            const auto& oldSpectrum = mSearch.bank.spectrumForPitch(keynumber, oldpitch,
                 mRecordedPitches[static_cast<size_t>(keynumber)], oldShift);
-            mEntropyAccumulator.remove(oldSpectrum, oldShift);
+            mSearch.accumulator.remove(oldSpectrum, oldShift);
 
             int newShift = 0;
-            const auto& newSpectrum = mKeyShiftBank.spectrumForPitch(keynumber, newpitch,
+            const auto& newSpectrum = mSearch.bank.spectrumForPitch(keynumber, newpitch,
                 mRecordedPitches[static_cast<size_t>(keynumber)], newShift);
-            const double Hnew = mEntropyAccumulator.evaluateAddition(newSpectrum, newShift);
+            const double Hnew = mSearch.accumulator.evaluateAddition(newSpectrum, newShift);
             // Evaluate in read-only mode; only the winner is committed.
             if (Hnew < H)
             {
-                mEntropyAccumulator.add(newSpectrum, newShift);
-                mPitch[keynumber] = newpitch;
+                mSearch.accumulator.add(newSpectrum, newShift);
+                mSearch.pitch[keynumber] = newpitch;
                 acceptUpdate(keynumber, Hnew);
             }
             else
@@ -4029,9 +4079,9 @@ void EntropyMinimizer::minimizeEntropy ()
                 // A non-grid old pitch and candidate share the scratch slot.
                 // Recreate the old sparse response before restoring it.
                 int restoreShift = 0;
-                const auto& restoreSpectrum = mKeyShiftBank.spectrumForPitch(
+                const auto& restoreSpectrum = mSearch.bank.spectrumForPitch(
                     keynumber, oldpitch, mRecordedPitches[static_cast<size_t>(keynumber)], restoreShift);
-                mEntropyAccumulator.add(restoreSpectrum, restoreShift);
+                mSearch.accumulator.add(restoreSpectrum, restoreShift);
             }
         }
 
@@ -4039,15 +4089,15 @@ void EntropyMinimizer::minimizeEntropy ()
         else
         // (b) perform a Monte Carlo trial in which a whole section is moved by +/- 1.
         {
-            std::vector<double> savePitch(mPitch);
+            std::vector<double> savePitch(mSearch.pitch);
             int sign = (probdist(generator)<0.5 ? 1:-1);
             if (keynumber < mKeyNumberOfA4)
             {
-                for (int k=0; k<=keynumber; ++k) mPitch[k]+=sign;
+                for (int k=0; k<=keynumber; ++k) mSearch.pitch[k]+=sign;
             }
             else
             {
-                for (int k=keynumber; k<mNumberOfKeys; ++k) mPitch[k]+=sign;
+                for (int k=keynumber; k<mNumberOfKeys; ++k) mSearch.pitch[k]+=sign;
             }
             setAllSpectralComponents();
 
@@ -4061,7 +4111,7 @@ void EntropyMinimizer::minimizeEntropy ()
             }
             else
             {
-                mPitch = savePitch;
+                mSearch.pitch = savePitch;
                 setAllSpectralComponents();
             }
         }
@@ -4071,8 +4121,8 @@ void EntropyMinimizer::minimizeEntropy ()
         // report the maximum bin error before replacing the old state.
         if (attemptsCounter % static_cast<uint64_t>(mNumberOfKeys) == 0)
         {
-            const auto drift = mEntropyAccumulator.rebuild(
-                mKeyShiftBank, mPitch, mRecordedPitches);
+            const auto drift = mSearch.accumulator.rebuild(
+                mSearch.bank, mSearch.pitch, mRecordedPitches);
             if (drift.relativeTAvailable)
             {
                 LogD("IncrementalEntropyAccumulator drift: bins=%.3e, dT=%.3e, relT=%.3e after %llu attempts",
@@ -4098,13 +4148,13 @@ void EntropyMinimizer::minimizeEntropy ()
     // coupures propres à l'accumulateur moteur).
     if (!mCommunSpectra.empty())
     {
-        std::vector<double> savePitch(mPitch);
+        std::vector<double> savePitch(mSearch.pitch);
         for (int k = 0; k < mNumberOfKeys; ++k)
-            mPitch[k] = getRecordedPitchET440(k);
+            mSearch.pitch[k] = getRecordedPitchET440(k);
         setAllSpectralComponentsCommun();
         mH_rec_commun = computeEntropyCommun();
 
-        mPitch = savePitch;
+        mSearch.pitch = savePitch;
         setAllSpectralComponentsCommun();
         mH_courbe_commun = computeEntropyCommun();
 
@@ -4123,12 +4173,12 @@ void EntropyMinimizer::minimizeEntropy ()
 
     // ===== DIAGNOSTIC TEMPORAIRE : état après Monte-Carlo =====
     // for (int k = 60; k < mNumberOfKeys; ++k)
-    //    LogI("DIAG AfterMC: key=%d mPitch=%.1f mInitialPitch=%.3f",
-    //        k, mPitch[k], mInitialPitch[k]);
+    //    LogI("DIAG AfterMC: key=%d mSearch.pitch=%.1f mInitialPitch=%.3f",
+    //        k, mSearch.pitch[k], mInitialPitch[k]);
     // ========================================================
 
 #if CONFIG_ENABLE_XMGRACE
-    for (int k=0; k < mNumberOfKeys; ++k) writeSpectrum(k,"middle",mPitch[k]-getRecordedPitchET440(k));
+    for (int k=0; k < mNumberOfKeys; ++k) writeSpectrum(k,"middle",mSearch.pitch[k]-getRecordedPitchET440(k));
 #endif // CONFIG_ENABLE_XMGRACE
 
 }
@@ -4179,7 +4229,7 @@ void EntropyMinimizer::writeAccumulator(std::string filename)
     std::ofstream os (filename);
     for (int m=0; m<NumberOfBins; ++m)
     {
-        os << Key::IndexToFrequency(m) << "\t" << mEntropyAccumulator.values()[m] << std::endl;
+        os << Key::IndexToFrequency(m) << "\t" << mSearch.accumulator.values()[m] << std::endl;
     }
     os.close();
 #else

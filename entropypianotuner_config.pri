@@ -50,6 +50,12 @@ isEmpty(EPT_INSTALL_LIB_DIR):EPT_INSTALL_LIB_DIR=$${PKGDIR}$${EPT_INSTALL_LIB_RD
 
 win32-msvc*:QMAKE_CXXFLAGS += /Zc:preprocessor
 
+# Compile source files in parallel with MSVC, including generated VS projects.
+win32-msvc* {
+    QMAKE_CFLAGS += /MP
+    QMAKE_CXXFLAGS += /MP
+}
+
 LIBS += -L$$EPT_THIRDPARTY_OUT_DIR
 
 # tests on desktop platforms

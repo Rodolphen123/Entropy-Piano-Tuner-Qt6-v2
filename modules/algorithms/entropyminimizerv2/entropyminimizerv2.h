@@ -28,6 +28,7 @@
 #include "curvaturetransitions.h"
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -72,8 +73,6 @@ private:
         int key;
         double from, to, h, r;
     };
-    std::vector<SearchSweepTrace> mSweepTrace;
-    std::string mSweepTraceContext;
 
     struct CandidateResult
     {
@@ -168,14 +167,39 @@ private:
     void setAllSpectralComponents();
     void addReferenceSpectrum (double intensity);
     double getTolerance (int keynumber);
+    void freezeSearchInputs();
+    int searchBreakKey() const;
 
     double computeEntropy();
 
 private:
-    KeyShiftBank mKeyShiftBank;
-    IncrementalEntropyAccumulator mEntropyAccumulator;
+    // Data fixed for the duration of a search. Filled after preprocessing.
+    struct FrozenSearchInputs
+    {
+        std::vector<double> tolerances;
+        std::vector<double> equalTemperamentBins;
+        int bassKeys = 0;
+        int breakKey = 0;
+        int firstTransition = 0;
+        int secondTransition = 0;
+        double anchorWeight = 0.0;
+        double breakAttenuation = 0.1;
+        std::string transitionMode;
+    };
+    std::unique_ptr<const FrozenSearchInputs> mFrozenSearchInputs;
+
+    // Mutable numerical state belongs to one search context. Never share it
+    // between workers, including the bank's off-grid scratch spectrum.
+    struct SearchWorkspace
+    {
+        KeyShiftBank bank;
+        IncrementalEntropyAccumulator accumulator;
+        std::vector<double> pitch;
+        std::vector<SearchSweepTrace> sweepTrace;
+        std::string sweepTraceContext;
+    };
+    SearchWorkspace mSearch;
     std::vector<double> mRecordedPitches;
-    std::vector<double> mPitch;         ///< ET440 pitches in cents, optimized on a 0.1-cent grid
     std::vector<double>mInitialPitch;   ///< Vector of initial pitches
     std::vector<double>mBForCurve;      ///< Smoothed inharmonicity, used only for the initial tuning curve (V2 1.3)
 
